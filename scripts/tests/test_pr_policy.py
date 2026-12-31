@@ -1235,12 +1235,13 @@ class ControlTests(unittest.TestCase):
         files = [p.relative_to(TREE).as_posix() for p in TREE.rglob("*")
                  if p.is_file() and ".git" not in p.relative_to(TREE).parts[:1]
                  and ".workspace" not in p.relative_to(TREE).parts[:1]]
-        # a file whose arrival would change a check: no action of our own yet, and Semgrep's ignore file
-        absent = {".github/actions/**", ".semgrepignore", "**/.semgrepignore"}
+        # a file whose arrival would change a check, which the tree need not hold: an action of our own, and
+        # Semgrep's ignore file
+        may_be_absent = {".github/actions/**", ".semgrepignore", "**/.semgrepignore"}
         for glob in policy.CONTROL_PATHS:
             with self.subTest(glob=glob):
-                if glob in absent:
-                    self.assertFalse(any(fmt.pattern(glob).fullmatch(f) for f in files), f"{glob} has a file now")
+                if glob in may_be_absent:
+                    continue
                 elif "*" not in glob:
                     self.assertTrue((TREE / glob).is_file(), f"{glob} names no file: a typo protects nothing")
                 else:
@@ -1250,7 +1251,9 @@ class ControlTests(unittest.TestCase):
         found = policy.control_files(TREE)
         for path in ["scripts/pr_policy.py", "scripts/guards.py", "scripts/ci_changes.py", "scripts/codex_review.py",
                      # imported by scripts/promote_main.py, never named
-                     "scripts/publication_common.py"]:
+                     "scripts/publication_common.py",
+                     # the fuzz gate's oracle, named, not only imported by the JDK set-up
+                     "scripts/sodium_oracle.py"]:
             with self.subTest(path=path):
                 self.assertIn(path, found)
         self.assertNotIn("scripts/check_docs.py", found, "a guard's own rules change with the code it checks")
@@ -1262,7 +1265,11 @@ class ControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for path, text in {
-                "scripts/guards.py": "raise SystemExit(1)\nimport helper\nfrom pkg import mod\nimport json\n",
+                "scripts/guards.py": "raise SystemExit(1)\nimport helper\nfrom pkg import mod\nimport json\n"
+                                     "import dotted.leaf\n",
+                "scripts/dotted/__init__.py": "import initialised\n",
+                "scripts/dotted/leaf.py": "",
+                "scripts/initialised.py": "",
                 "scripts/helper.py": "from deeper import thing\n",
                 "scripts/deeper.py": "thing = 1\n",
                 "scripts/pkg/__init__.py": "",
@@ -1275,13 +1282,16 @@ class ControlTests(unittest.TestCase):
                 (root / path).parent.mkdir(parents=True, exist_ok=True)
                 (root / path).write_text(text, encoding="utf-8")
             self.assertEqual(policy.imported_modules(root, "scripts/guards.py"),
-                             {"scripts/helper.py", "scripts/pkg/__init__.py", "scripts/pkg/mod.py"})
+                             {"scripts/helper.py", "scripts/pkg/__init__.py", "scripts/pkg/mod.py",
+                              "scripts/dotted/__init__.py", "scripts/dotted/leaf.py"},
+                             "a dotted import runs each package's __init__.py on its way")
             self.assertEqual(policy.imported_modules(root, "scripts/pkg/mod.py"),
                              {"scripts/pkg/sibling.py", "scripts/top.py"})
             scripts, names = policy.control_closure(root)
             self.assertEqual(scripts,
                              {"scripts/guards.py", "scripts/helper.py", "scripts/deeper.py", "scripts/pkg/__init__.py",
-                              "scripts/pkg/mod.py", "scripts/pkg/sibling.py", "scripts/top.py"})
+                              "scripts/pkg/mod.py", "scripts/pkg/sibling.py", "scripts/top.py",
+                              "scripts/dotted/__init__.py", "scripts/dotted/leaf.py", "scripts/initialised.py"})
             self.assertLessEqual({"helper", "deeper", "pkg", "json", "re", "sitecustomize"}, names)
             self.assertFalse({"sibling", "top", "outside", "unrelated", "mod"} & names,
                              "a relative import is looked for beside its file, and a module not imported is no name")
@@ -1311,15 +1321,31 @@ class ControlTests(unittest.TestCase):
         for path in ["scripts/json.py", "json.py", "scripts/re/__init__.py", "venv/__init__.py", "scripts/enum.pyc",
                      "scripts/publication_common.cpython-312-x86_64-linux-gnu.so", "scripts/pr_policy.abi3.so",
                      "scripts/codex_review.so", "scripts/__pycache__/publication_common.cpython-312.pyc",
-                     "__pycache__/x.pyc", "scripts/sitecustomize.py"]:
+                     "__pycache__/x.pyc", "scripts/sitecustomize.py", "_sysconfigdata__linux_x86_64-linux-gnu.py",
+                     "scripts/_sysconfigdata__linux_x86_64-linux-gnu.py"]:
             with self.subTest(path=path):
                 self.assertEqual(policy.control_changes([path], None, TREE), [path])
         for path in ["scripts/release_notes.py", "scripts/tests/json.py", "node/json.py", "scripts/json.md",
                      "scripts/a\nb.py", "docs/json/a.md"]:
             with self.subTest(path=path):
                 self.assertEqual(policy.control_changes([path], None, TREE), [])
-        tops = {p.name.split(".")[0] for d in (TREE, TREE / "scripts") for p in d.iterdir()}
-        self.assertFalse(tops & policy.SHADOWED, "no file of the tree takes the name of a module of the standard library")
+        tracked = subprocess.run(["git", "-C", str(TREE), "ls-files", "-z"], capture_output=True, check=True).stdout
+        scripts = policy.control_files(TREE)
+        clashes = [path for path in os.fsdecode(tracked).split("\0")
+                   if path and policy.importable(path, policy.SHADOWED) and path not in scripts]
+        self.assertEqual(clashes, [], "no tracked file takes the name of a module of the standard library")
+
+    def test_the_pull_requests_workflows_run_python_isolated_where_the_working_directory_is_searched(self):
+        found = []
+        for path in sorted((TREE / ".github/workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8")
+            if re.search(r"(?m)^  (pull_request|merge_group):", text):
+                for line in re.findall(r"(?m)^.*\bpython3?(?: +-[A-Za-z]+)* +-[cm]\b.*$", text):
+                    found.append(path.name)
+                    self.assertRegex(line, r"\bpython3? +-I\b", f"{path.name}: {line.strip()}")
+        self.assertGreaterEqual(len(found), 3, "the test finds the steps it checks")
+        import script_tests
+        self.assertEqual(script_tests.environment(Path("env"))[0][1:3], ["-I", "-m"])
 
     def test_what_scarab_ships_from_scripts_is_named_and_never_rides_with_a_control_change(self):
         shipped = set(re.findall(r"\.\./(scripts/[\w.-]+)", "".join(
@@ -1347,7 +1373,7 @@ class ControlTests(unittest.TestCase):
             with self.subTest(title=title), self.assertRaisesRegex(policy.PolicyError, "titled with the type ci"):
                 self.check(files, control_pull_request(title))
         for product in ["node/src/main/scala/A.scala", "build.sbt", "fixtures/vrf/x.json", "project/plugins.sbt",
-                        "docker/jdk.Dockerfile"]:
+                        "docker/jdk.Dockerfile", "docs/a\nb.md"]:
             with self.subTest(product=product), self.assertRaisesRegex(
                     policy.PolicyError, f"is a pull request of its own.*these are outside them: {re.escape(product)}"):
                 self.check(files + [product])

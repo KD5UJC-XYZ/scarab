@@ -176,11 +176,15 @@ class MergeGroupPolicyTests(unittest.TestCase):
                     self.assertEqual(len(self.check(q, Api(q), tmp=tmp)["pullRequests"]), 2)
         real = group_policy.Git.run
 
-        def unreadable(git, *args, **kwargs):
+        def unreadable(git, *args, check=True, **kwargs):
             if args[:1] == ("show",) and args[1].endswith(":" + policy.GUARDS_REGISTRY):
-                raise policy.PolicyError("git show failed: the blob was not fetched")
-            return real(git, *args, **kwargs)
+                if check:
+                    raise policy.PolicyError("git show failed: the blob was not fetched")
+                return subprocess.CompletedProcess(args, 128, "", "the blob was not fetched")
+            return real(git, *args, check=check, **kwargs)
 
+        # the target's own guards pass when read, so only the failed read refuses #9; a read that did not check its
+        # status would take the registry for removed and refuse #9 for its title instead
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(group_policy.Git, "run", unreadable):
             q = Queue(tmp, nine={policy.GUARDS_REGISTRY: json.dumps(registry)})
             with self.assertRaisesRegex(policy.PolicyError, "git show failed"):

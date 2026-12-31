@@ -37,7 +37,7 @@ GIT_ISOLATION = {'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1', 'G
 
 def environment(directory: Path) -> list[list[str]]:
     """The commands that make the environment in `directory`."""
-    return [[sys.executable, '-m', 'venv', str(directory)],
+    return [[sys.executable, '-I', '-m', 'venv', str(directory)],
             [str(directory / 'bin/pip'), 'install', '--quiet', '--disable-pip-version-check', '--require-hashes',
              '-r', REQUIREMENTS]]
 

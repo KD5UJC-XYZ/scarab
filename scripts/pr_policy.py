@@ -823,7 +823,7 @@ def check_head_format(pr, files, tree, now):
 # review is judged, and what agents are told. The workflows (every one, since a job may report a required check's
 # name), the guard registry and its runner, the change classifier, the test shards' planner and the scripts' test
 # runner; the checks of their own required jobs and what they read (the crypto guard, the Semgrep rules, ignore
-# file and pinned Semgrep, the fuzz gate's verdict, the CDDL cross-check and its tool's image); this policy, the merge
+# file and pinned Semgrep, the fuzz gate's verdict and its oracle, the CDDL cross-check and its tool's image); this policy, the merge
 # queue's and the promotion's, and the review script; and the agents' instructions. The storage format guard is not
 # among them: FMT-1 holds it (`FREEZE_PATHS`). Each guard's own rules and data are not either: they change with the
 # code they check. Nor are the JDK set-up and the sbt launcher: the jobs they start run the pull request's own build
@@ -833,7 +833,8 @@ CONTROL_PATHS = (
     "scripts/guards.py", "scripts/guards.json",
     "scripts/ci_changes.py", "scripts/ci_test_shards.py", "scripts/script_tests.py",
     "scripts/check_crypto_guard.py", ".semgrep/**", ".semgrepignore", "**/.semgrepignore", "scripts/security/**",
-    "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py", "docker/cuddle.Dockerfile",
+    "scripts/check_differential_fuzz.py", "scripts/sodium_oracle.py", "scripts/cddl_crosscheck.py",
+    "docker/cuddle.Dockerfile",
     "scripts/pr_policy.py", "scripts/head_tree.py", "scripts/check_preflight_waiver.py", "scripts/patch_series.py",
     "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/promote_main.py", "scripts/codex_review.py",
     "AGENTS.md", "CLAUDE.md",
@@ -842,9 +843,12 @@ CONTROL_PATHS = (
 CONTROL = tuple(re.compile(pattern(glob).pattern, re.DOTALL) for glob in CONTROL_PATHS)
 GUARDS_REGISTRY = "scripts/guards.json"
 # What Python imports in place of a module, in a directory it searches first: `scripts/`, a script's own directory,
-# and the checkout's top level, the working directory of `python3 -c` and `python3 -m` (`importable`).
+# and the checkout's top level, the working directory of `python3 -c` and `python3 -m` (`importable`), which the
+# pull request's workflows run isolated (`-I`) as well. `COMPUTED` are the prefixes of the modules the standard
+# library imports by a name it computes, as `sysconfig` does its build's `_sysconfigdata_*`.
 IMPORTABLE = re.compile(r"__pycache__/.*|([^/.]+)(?:\.(?:py[cdw]?|(?:[^/]*\.)?so)|/.*)", re.DOTALL)
 SHADOWED = frozenset(sys.stdlib_module_names) | {"sitecustomize", "usercustomize"}
+COMPUTED = ("_sysconfigdata",)
 # The files under `scripts/` that Scarab ships: the release image's launcher and the Nix app's program.
 SHIPPED = ("scripts/scarab-jvm", "scripts/nix-network")
 # What a control change may touch besides control files: documentation, and the rest of `scripts/` and `.github/`
@@ -882,11 +886,13 @@ def imports(root, path):
 
 def imported_modules(root, path):
     """The modules under `scripts/` that the Python file `path` of `root` imports, as paths of `root`: a module is
-    found as `scripts/<name>.py` or a package's `__init__.py`, and the target of a relative import beside the file;
-    anything else (the standard library, an installed package) is no path here."""
+    found as `scripts/<name>.py` or a package's `__init__.py`, with the `__init__.py` of each package on a dotted
+    name's way, and the target of a relative import beside the file; anything else (the standard library, an
+    installed package) is no path here."""
     found = set()
     for within, parts, _ in imports(root, path):
-        for candidate in (within.joinpath(*parts).with_suffix(".py"), within.joinpath(*parts, "__init__.py")):
+        packages = [within.joinpath(*parts[:end], "__init__.py") for end in range(1, len(parts))]
+        for candidate in packages + [within.joinpath(*parts).with_suffix(".py"), within.joinpath(*parts, "__init__.py")]:
             if candidate.parts[:1] == ("scripts",) and (root / candidate).is_file():
                 found.add(candidate.as_posix())
     return found
@@ -922,7 +928,8 @@ def importable(path, names):
     at the checkout's top level or in `scripts/`. A new file there changes what the target branch's script runs."""
     for within in ("", "scripts/"):
         match = IMPORTABLE.fullmatch(path[len(within):]) if path.startswith(within) else None
-        if match is not None and (match.group(1) is None or match.group(1) in names):
+        if match is not None and (match.group(1) is None or match.group(1) in names
+                                  or match.group(1).startswith(COMPUTED)):
             return True
     return False
 

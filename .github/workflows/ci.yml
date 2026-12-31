@@ -336,7 +336,7 @@ jobs:
           fetch-depth: 2
       - name: Byte-compile every script
         run: |
-          find scripts -name '*.py' -print0 | xargs -0 python3 -c '
+          find scripts -name '*.py' -print0 | xargs -0 python3 -I -c '
           import sys
           for path in sys.argv[1:]:
               compile(open(path, encoding="utf-8").read(), path, "exec")
@@ -357,7 +357,7 @@ jobs:
         run: python3 scripts/script_tests.py -v
       - name: Validate public verification schema with pinned JSON Schema controls
         run: |
-          python3 -m venv "$RUNNER_TEMP/scarab-publication-schema"
+          python3 -I -m venv "$RUNNER_TEMP/scarab-publication-schema"
           "$RUNNER_TEMP/scarab-publication-schema/bin/pip" install --require-hashes -r scripts/release/publication-requirements.txt
           "$RUNNER_TEMP/scarab-publication-schema/bin/python" scripts/check_publication_schema.py
       - name: Every devnet subcommand parses its flags

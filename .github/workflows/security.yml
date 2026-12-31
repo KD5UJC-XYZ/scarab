@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
       - name: Install semgrep
         run: |
-          python3 -m venv "$RUNNER_TEMP/semgrep"
+          python3 -I -m venv "$RUNNER_TEMP/semgrep"
           "$RUNNER_TEMP/semgrep/bin/pip" install --require-hashes -r scripts/security/requirements.txt
       - name: Scan with the crypto rules
         run: |
