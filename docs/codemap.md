@@ -252,7 +252,7 @@ The ledger's verdict on one transaction for programs that run no node: a surface
 
 | Package | Responsibility | Entry points | Suites | Decisions |
 |---|---|---|---|---|
-| ledger/engine | The ledger's verdict on one transaction, submitted or in a block, at a session (a whole state at one slot), with what this build could not decide kept apart from a refusal | `Session`, `LedgerEngine`, `TxVerdict` | `LedgerEngineSuite`, `LedgerEngineDugiteSuite`, `LedgerEngineCorpusSuite`, `LedgerEngineReaderSuite`, `OutcomeMappingSuite`, `SessionSuite` | [design ledger-engine](design/ledger-engine.md) |
+| ledger/engine | The ledger's verdict on one transaction, submitted or in a block, or on a payload of Byron's mempool, at a session (a whole state at one slot), with what this build could not decide kept apart from a refusal | `Session`, `LedgerEngine`, `TxVerdict`, `ByronSession`, `ByronEngine`, `ByronVerdict` | `LedgerEngineSuite`, `LedgerEngineDugiteSuite`, `LedgerEngineCorpusSuite`, `LedgerEngineReaderSuite`, `OutcomeMappingSuite`, `SessionSuite`, `ByronEngineReferenceSuite`, `ByronEngineRecordedSuite`, `ByronEngineOutcomeSuite` | [design ledger-engine](design/ledger-engine.md) |
 
 ## consensus-engine
 

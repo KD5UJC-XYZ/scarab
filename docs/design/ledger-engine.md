@@ -2,8 +2,8 @@
 # Ledger engine: Scarab's transaction rules outside the node
 
 **Status**: Built 2026-12-24 as the module `ledger-engine`, after two rounds of independent review of the design; what
-the build changed is in [section 8](#8-as-built). It covers Shelley to Conway; Byron and Dijkstra are planned
-([section 9](#9-the-remaining-eras)). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
+the build changed is in [section 8](#8-as-built). It covers Byron ([section 9.1](#91-byron), built 2026-12-31) and Shelley to
+Conway; Dijkstra is planned ([section 9](#9-the-remaining-eras)). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
 
 Pins: cardano-ledger f649f975 and ouroboros-consensus 82ecba32, as the code it wraps cites them.
 
@@ -14,8 +14,8 @@ transaction without running a node. The rules are already pure functions in `led
 surface that takes a transaction's bytes and a state and returns a typed verdict. The module `ledger-engine` is that
 surface. It adds no rule and changes no verdict.
 
-Not in this stage: fetching outputs lazily, reports of script runs, the reference's report names, ticking and epoch
-boundaries, Byron, Dijkstra, Scala.js, publishing, and adapters for other libraries. The node does not use the module;
+Not in the first stage: fetching outputs lazily, reports of script runs, the reference's report names, ticking and epoch
+boundaries, Byron (since added), Dijkstra, Scala.js, publishing, and adapters for other libraries. The node does not use the module;
 the reader they share is in `ledger` (section 3).
 
 ## 2. Surface
@@ -215,19 +215,156 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 ## 9. The remaining eras
 
 **The goal is every era, Byron to Dijkstra** ([#1974](https://github.com/KD5UJC-XYZ/scarab/issues/1974)). Shelley to Conway is
-the first stage, not the end. Proposed 2026-12-29, not implemented:
+the first stage, not the end.
 
-- **Byron.** `ByronLedger.applyTx` judges a payment against the configuration, the adopted parameters and the outputs, so
-  Byron gets a session of its own over a `ByronLedgerState`, which has no `NewEpochState`, and a reader for its own format.
-  A failed crypto provider is no verdict. Byron's mempool takes four payloads: payments, delegation certificates, update
-  proposals and votes (`Byron/Ledger/Mempool.hs`). Payments come first; the other three get a verdict of their own or an
-  explicit "not covered yet", never a refusal. The recorded mainnet blocks have payments; preprod's have only proposals
-  and votes.
-- **Dijkstra.** The rules and the readers are in `ledger`, and the node's pool runs them for the Leios build. The engine
+- **Byron**, built 2026-12-31: all four payloads of its mempool, and a block's payments ([section 9.1](#91-byron)).
+- **Dijkstra**, proposed 2026-12-29, not implemented. The rules and the readers are in `ledger`, and the node's pool runs them for the Leios build. The engine
   takes them for that build, and for 12.0 once the node follows its rules. Forms no reader has yet stay without a
   verdict, never a refusal. The format still changes upstream, so this era follows the node's pin.
 
-Byron comes first: its rules no longer change. Each era lands beside the same era of
+Each era lands beside the same era of
 [`consensus-engine`](consensus-engine.md#6-the-later-eras). A session stays one point: applying a block's body, ticking
 between blocks and carrying Byron's outputs over the handover to Shelley are the caller's until they are built. Each needs evidence from recorded reference blocks before it
 is called covered.
+
+### 9.1 Byron
+
+Paths under `Cardano/Chain` are of `eras/byron/ledger/impl/src` at cardano-ledger f649f975; that directory is the same at the
+pins of 11.2, 12.0 and Leios, so no part of this depends on the build.
+
+**Surface.** Types of its own, since Byron has no `NewEpochState`, no index, no phase 2, and one failure where the later
+eras list all: each rule stops at its first.
+
+```scala
+final class ByronContext                       // the ledger's configuration, with its signature verifier
+object ByronContext:
+  def of(config: ByronLedger.Config): Either[ByronContextError, ByronContext]
+
+final class ByronSession                       // a ticked `ByronLedgerState`, its slot and context
+object ByronSession:
+  def at(state: ByronLedgerState, slot: SlotNo, context: ByronContext): Either[ByronSessionError, ByronSession]
+
+object ByronEngine:
+  /** A client's submission: `[kind, payload]`, one of the four kinds. */
+  def submit(session: ByronSession, payload: Bytes): Either[NoVerdict, ByronVerdict]
+  /** A payment of a block, `[transaction, witnesses]`, as the block holds it. */
+  def inBlock(session: ByronSession, tx: Bytes): Either[NoVerdict, ByronVerdict]
+
+enum ByronVerdict:
+  case Accepted(next: ByronSession, id: Bytes)
+  case Refused(id: Bytes, failure: ByronFailure)   // of a Payment, a Certificate, a Proposal or a Vote
+  case Malformed(problem: LedgerDecodeError)
+```
+
+**The two entries hash different bytes.**
+
+- A submission is not judged on the bytes it came in. `decodeByronGenTx` reads it, encodes the value again and annotates
+  it with that encoding (ouroboros-consensus 82ecba32 `Byron/Ledger/Mempool.hs`, `canonicalise`). The payload's id, the
+  size the fee and the limit are taken from, and the bytes under each signature are the new encoding's. So a payment
+  with one length written wider than needed is accepted if its witnesses sign the canonical transaction, and refused for a
+  wrong signature if they sign the bytes sent.
+- A block's payment keeps the block's bytes for its size, its fee and its signatures. Only the outputs it creates are under
+  the hash of the transaction encoded again, at addresses encoded again, which is `ByronLedger.applyTx`'s work
+  ([#966](https://github.com/KD5UJC-XYZ/scarab/issues/966)).
+
+What is hashed and signed differs by kind too. A payment's id is of the transaction without its witnesses, which sign that id; the
+id of the other three is of the whole value, signature included, while the signature covers a part of it.
+
+`ByronCanonical`, in `ledger`, writes these values. It follows each `EncCBOR` instance at decoder version 1, and the result is
+not the input with shorter heads:
+
+| Part | Written as |
+|---|---|
+| A transaction's inputs and outputs | Lists of indefinite length (`encodeList` below version 2) |
+| The witnesses, a `Vector` | A list of definite length |
+| An input, a witness, the fee policy | `[kind, #6.24(bytes)]`, the bytes being the inner value encoded again |
+| Attributes and a proposal's metadata | Maps of definite length, whatever their size; the keys of attributes ascending, those of the metadata in the order of `Text`, which is that of their UTF-8 |
+| The value of an attribute the ledger does not interpret | Its bytes, as they came |
+| An address | Its own envelope and checksum again, over the attributes it carried (`ByronAddress.canonical`) |
+| A proposal's own attributes | The empty map, which is all its decoder takes |
+| An installer's hash (`Update/InstallerHash.hs`) | The second hash as given; the other three replaced by the hash of one zero byte |
+| A vote's decision (`Update/Vote.hs`) | `true`, whatever was sent |
+| The 14 parameters of a proposal | Each a list of none or one |
+| The slot duration and the four sizes, each a `Natural` | An integer in its shortest form, a bignum only from 2^64 |
+| The fee policy (`Common/TxSizeLinear.hs`) | The summand rounded to whole lovelace, a half to the even one, then both as billionths |
+
+The summand is rounded into a `Word64` before its bound is checked, so 2^64 lovelace is read as 0, while one more than all
+lovelace is malformed. The multiplier has a sign and no bound.
+
+**One reader.** `ByronTransport.mempoolPayload` reads a submission as the reference's decoder does, and returns no
+value; `ByronTx`, `ByronCert` and `UpdatePayload` return values. `ByronPayload.submitted` composes them: the first
+decides, the writer gives the canonical bytes, and the value decoders read those. Only the first makes a `Malformed`. A
+value decoder that refuses what it admitted is this build's defect and no verdict. A block's payment is read by the same
+two without the writer. The node still answers a Byron submission as it does today.
+
+**The rules each kind runs** (`applyMempoolPayload`, `Byron/API/Mempool.hs`), each against the ticked state:
+
+| Kind | Rule | State it changes |
+|---|---|---|
+| Payment | `updateUTxO` with the one transaction, under the adopted parameters | The outputs |
+| Delegation certificate | `updateDelegation` with the one certificate, which schedules it and ticks the delegation again | The delegation |
+| Update proposal | `registerProposal` alone | The update state |
+| Vote | `registerVote` alone | The update state |
+
+The last two are not what a block's update payload runs. `registerVotes` goes on to move the software of confirmed
+proposals to the application versions, and `registerUpdate` goes on to the endorsement, which drops expired proposals
+(`Update/Validation/Interface.hs`). A submitted vote does neither. This is also why `inBlock` takes payments only: a block's
+proposal and votes are judged together with the block's own endorsement, which is a rule of the block.
+
+**Sums on machine words.** The reference counts in `Word64`, `Word32` and `Word16`, and some of its sums wrap or stop at the
+greatest value. `ByronWords`, in `ledger`, does the same, for the node as well: the script version after 65,535 is 0, the
+software version after 2^32 − 1 is 0, `2k` and `4k` wrap, a certificate's activation slot stops at the greatest one. The
+oracle has the two version steps and the last two slots; `2k` and `4k` are read from the source. No network is near any
+of them.
+
+**A session.** `ByronLedgerState` records the slot of its last block and not that it was ticked, so the engine ticks it:
+`at` takes the state after a block and applies `ByronLedger.tick`, the reference's `applyChainTick`. Ticking twice to one slot
+changes nothing more, so a caller that has ticked to it loses nothing. `at` refuses only a slot before the state's last. The
+same slot is taken: a boundary block shares its slot with the epoch's first main block, and the state does not say which it
+ended with.
+
+`ByronContext.of` refuses an epoch of no slots and more than 255 genesis keys: the reference panics on both (`fromSlotNumber`,
+`Slotting/EpochAndSlotCount.hs`; `toNumGenKeys`, `Byron/API/Mempool.hs`), so there is no answer to give. The second panic is only
+of a proposal, a vote and the end of an epoch; the engine refuses such a genesis for the other payloads too.
+
+Four things are the caller's obligations, stated on the constructor: that the outputs are the whole set, that the state is of the
+configuration's chain, that it was not ticked to a later slot already (what a tick drops does not come back), and that the
+slot is before Byron's end. The last needs the next era's start, which the state only implies once an update is stable;
+[`consensus-engine`](consensus-engine.md) places the header.
+
+**Outcomes**, in one total match:
+
+- A failed signature provider is no verdict (`ProviderDefect`), nor is a rule or a verifier that throws.
+- `ByronError.Decode` is no verdict: the transaction's own addresses were read before the rule ran, so what does not
+  decode there is a stored output's, or an address this build wrote wrongly.
+- `ByronError.WitnessCount`, which the reference does not have, and the errors only a block raises (its magic, its sizes, its
+  proofs, its signer, an endorsement's) are defects if a rule ever returns one here, never a refusal.
+- A reader that runs out of stack, or reaches a limit of its own, has not read the payload: `NoVerdict.Unreadable`.
+- Every other error is `Refused`, with the typed cause of the rule.
+
+`submit` is the ledger's judgment only, as in the other eras. The node first measures a submission of any of the four kinds
+against the adopted `maxTxSize` (`txMeasurePhase1`, `Byron/Ledger/Mempool.hs`), so it refuses a certificate, a proposal or a
+vote over that size where the ledger's rule for it has no such check, and names the size of a payment before any other
+fault.
+
+**Evidence.**
+
+| Suite | What it compares |
+|---|---|
+| `ByronEngineReferenceSuite` | 92 payloads of the four kinds with the unchanged released ledger ([oracle](../../scripts/oracle/byron-mempool-payload/README.md)): canonical bytes, id, verdict, the error's constructor, the whole state after. Then 134 payloads with one head written longer: 127 are read, to the same canonical bytes, and 7 are not. And a block's payment in 47 encodings ([oracle](../../scripts/oracle/byron-block-payment/README.md)), through `inBlock` |
+| `ByronEngineRecordedSuite` | Six payments of recorded mainnet blocks, through both entries, on the outputs an explorer reports. Preprod's two proposals and fourteen votes, submitted in order at their slots from its genesis, with the votes and proposals its blocks leave. The recorded bytes are their own canonical encoding |
+| `ByronEngineOutcomeSuite` | No session and no verdict: a provider that fails or throws, a stored address that does not decode, a slot before the state, a genesis the reference panics on |
+
+**What these do not show.**
+
+- No capture has a submission of any kind to a Byron node, so everything about `submit` that the recorded payloads do not
+  reach rests on the oracle. It repeats `canonicalise`, a few lines of ouroboros-consensus, over the ledger's own instances.
+- The only certificates in the recorded blocks are those of the genesis, in the headers. Submitted, they are refused, as their epoch is taken;
+  the accepted certificates are the oracle's.
+- The recorded blocks compare a proposal and a vote with Scarab's own block rule, which is a check of the two paths against each other and
+  no evidence about the reference beyond the chain's own acceptance.
+- The oracle's states are of one small genesis with `k = 2`. The fields inside an error are not compared, except for the kind of lovelace error.
+- One recorded mainnet payment is left out, as the outputs it spends are not recorded.
+- No payload was found that reaches a limit of the reader; that outcome is tested on the mapping itself (`OutcomeMappingSuite`).
+
+No format changes: the session holds `ByronLedgerState` as it is.

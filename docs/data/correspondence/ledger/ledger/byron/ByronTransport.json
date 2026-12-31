@@ -79,6 +79,26 @@
     }
    ]
   },
+  "def ledger.byron.ByronTransport.payment": {
+   "class": "Mirror",
+   "digest": "ebd68a1e6ac4aebf",
+   "evidence": [
+    "ByronEngineRecordedSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/TxAux.hs",
+     "lines": [
+      108,
+      115
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ATxAux"
+    }
+   ]
+  },
   "def ledger.byron.ByronTransport.verificationKey": {
    "class": "Mirror",
    "digest": "74fc220cc22a5e90",

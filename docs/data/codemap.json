@@ -1172,11 +1172,14 @@
     {
       "module": "ledger-engine",
       "path": "ledger/engine",
-      "responsibility": "The ledger's verdict on one transaction, submitted or in a block, at a session (a whole state at one slot), with what this build could not decide kept apart from a refusal",
+      "responsibility": "The ledger's verdict on one transaction, submitted or in a block, or on a payload of Byron's mempool, at a session (a whole state at one slot), with what this build could not decide kept apart from a refusal",
       "entryPoints": [
         "Session",
         "LedgerEngine",
-        "TxVerdict"
+        "TxVerdict",
+        "ByronSession",
+        "ByronEngine",
+        "ByronVerdict"
       ],
       "suites": [
         "LedgerEngineSuite",
@@ -1184,7 +1187,10 @@
         "LedgerEngineCorpusSuite",
         "LedgerEngineReaderSuite",
         "OutcomeMappingSuite",
-        "SessionSuite"
+        "SessionSuite",
+        "ByronEngineReferenceSuite",
+        "ByronEngineRecordedSuite",
+        "ByronEngineOutcomeSuite"
       ],
       "docs": [
         "docs/design/ledger-engine.md"

@@ -1,0 +1,109 @@
+{
+ "entries": {
+  "def ledger.byron.ByronPayload#id": {
+   "class": "Mirror",
+   "digest": "b90062300e1430e5",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "note": "one match for byronIdTx, byronIdDlg, byronIdProp and byronIdVote",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Mempool.hs",
+     "lines": [
+      264,
+      274
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "byronIdTx"
+    }
+   ]
+  },
+  "def ledger.byron.ByronPayload.inBlock": {
+   "class": "Mirror",
+   "digest": "74040cc85cf1965b",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "note": "the grammar decides first and the value is read after it",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/TxAux.hs",
+     "lines": [
+      108,
+      115
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ATxAux"
+    }
+   ]
+  },
+  "def ledger.byron.ByronPayload.submitted": {
+   "class": "Mirror",
+   "digest": "9808afd3fb2f8485",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "note": "the grammar decides first and the values are read after it, where the reference has one decoder; a value this build cannot read then is told apart from a refusal",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus-cardano/src/byron/Ouroboros/Consensus/Byron/Ledger/Mempool.hs",
+     "lines": [
+      338,
+      355
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "decodeByronGenTx"
+    }
+   ]
+  },
+  "enum ledger.byron.ByronPayload": {
+   "class": "Mirror",
+   "digest": "b2392252ddf979c9",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "note": "a vote's case holds its id, as the vote does not keep its bytes",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/MempoolPayload.hs",
+     "lines": [
+      39,
+      48
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "AMempoolPayload"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "enum ledger.byron.ByronPayload.Unread"
+   ],
+   "reason": "tells the reference's refusal from a value this build does not read"
+  },
+  {
+   "definitions": [
+    "object ledger.byron.ByronPayload"
+   ],
+   "reason": "the namespace of the readers"
+  },
+  {
+   "definitions": [
+    "class ledger.byron.ByronPayload.Submitted"
+   ],
+   "reason": "the payload and the encoding it was read from; the reference has the encoding as the payload's annotation"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronPayload.scala"
+}

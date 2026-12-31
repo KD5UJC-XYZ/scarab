@@ -36,12 +36,15 @@ object ByronCbor:
     Bytes.fromArray(raw)
 
   /** The minimal head of major type `major` (0 to 7) with argument `n`. */
-  private def head(major: Int, n: BigInt): Bytes =
+  private[byron] def head(major: Int, n: BigInt): Bytes =
     val encoded = uint(n)
     Bytes.fromArray(encoded.toArray.updated(0, ((major << 5) | (encoded.toArray(0) & 0x1f)).toByte))
 
   /** A definite CBOR byte string around `content`, its length written minimally. */
   def bytes(content: Bytes): Bytes = head(2, content.size) ++ content
+
+  /** A definite CBOR text string, its length written minimally. */
+  def text(content: Bytes): Bytes = head(3, content.size) ++ content
 
   /** The minimal head of a definite list of `n` items. */
   def arrayHead(n: Int): Bytes = head(4, n)
