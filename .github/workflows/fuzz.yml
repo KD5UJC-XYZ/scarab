@@ -30,8 +30,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source:
+    uses: ./.github/workflows/nightly-source.yml
+
   fuzz:
     name: fuzz the decoders
+    needs: [source]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -41,6 +45,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
       - name: Set up tested JDK
         run: python3 scripts/ci_jdk.py

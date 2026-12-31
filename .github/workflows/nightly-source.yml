@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Nightly source
+
+# Which commit a scheduled workflow tests, resolved once and handed to every job of the run. A schedule always starts
+# from the default branch, `main`, while the work to test is integrated on `dev`: a scheduled run tests the tip of
+# `dev`. When `dev` has no commit that `main` lacks (before the cutover, and right after a promotion), it tests the
+# commit of `main` it started from. Any other event (by hand, a tag, a pull request) tests the commit it was started on.
+# The run itself is recorded on the commit of `main` that holds the workflow, so the commit tested is in this job's
+# notice and summary. The workflow's own text is `main`'s: a change to it on `dev` takes effect with the promotion.
+# scripts/tests/test_nightly_source.py checks that every scheduled workflow uses this one or is listed as `main`'s.
+on:
+  workflow_call:
+    outputs:
+      sha:
+        description: The commit every job of the run checks out
+        value: ${{ jobs.resolve.outputs.sha }}
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: commit under test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Resolve the commit
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          sha=$GITHUB_SHA
+          branch=$GITHUB_REF_NAME
+          if [ "$EVENT" = schedule ]; then
+            dev=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" --jq .object.sha)
+            ahead=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$dev?per_page=1" --jq .ahead_by)
+            [[ "$dev" =~ ^[0-9a-f]{40}$ && "$ahead" =~ ^[0-9]+$ ]]
+            if [ "$ahead" -gt 0 ]; then sha=$dev; branch=dev; fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Commit under test::$sha ($branch)"
+          echo "Commit under test: \`$sha\` ($branch)" >> "$GITHUB_STEP_SUMMARY"

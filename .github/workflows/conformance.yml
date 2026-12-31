@@ -53,8 +53,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  source:
+    uses: ./.github/workflows/nightly-source.yml
+
   reports:
     name: write and check the reports
+    needs: [source]
     if: ${{ github.event_name == 'schedule' || inputs.ledger-rules || inputs.uplc-conformance || inputs.cbor-decoding }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -69,6 +73,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
 
       - name: Cache sbt launcher, boot, ivy and coursier
@@ -180,6 +185,7 @@ jobs:
 
   turbo:
     name: measure uplc-turbo
+    needs: [source]
     if: ${{ github.event_name == 'schedule' || inputs.uplc-turbo }}
     # A failure here is red on this job, with its reason in the job summary, but leaves the run green, so that a
     # red nightly run is the drift job's verdict or a failed reports job. Its own runner is the one whose CPU the
@@ -196,6 +202,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
 
       - name: Cache sbt launcher, boot, ivy and coursier
