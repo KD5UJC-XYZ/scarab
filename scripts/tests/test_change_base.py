@@ -61,6 +61,32 @@ class ChangeBaseTest(unittest.TestCase):
         self.commit("change")
         self.base(dev)
 
+    def test_in_ci_it_is_the_first_parent_and_a_promotion_has_none(self):
+        main = self.commit("main")
+        merged = self.commit("merge", main, self.first)
+        self.at("main", merged)
+        ci = {"GITHUB_ACTIONS": "true", "GITHUB_BASE_REF": "dev", "SCARAB_PROMOTION_POLICY": "dev-only-main"}
+        for event in ("pull_request", "merge_group"):
+            self.assertEqual(change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": event}), main)
+            promotion = change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": event, "GITHUB_BASE_REF": "main"})
+            self.assertEqual((type(promotion), promotion.missing), (change_base.NoBase, False))
+        self.assertEqual(change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": "push"}), merged)
+        self.git("reset", "-q", "--soft", self.first)
+        self.assertTrue(change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": "merge_group"}).missing)
+
+    def test_a_promotion_is_what_enters_main_after_the_cutover(self):
+        on = {"SCARAB_PROMOTION_POLICY": "dev-only-main"}
+        queue = "refs/heads/gh-readonly-queue/{}/pr-8-" + "a" * 40
+        for run, expected in [
+            ({"GITHUB_BASE_REF": "main", "GITHUB_REF_NAME": "8/merge"}, True), ({"GITHUB_REF_NAME": "main"}, True),
+            ({"GITHUB_REF": queue.format("main")}, True), ({"GITHUB_REF": queue.format("dev")}, False),
+            ({"GITHUB_BASE_REF": "dev", "GITHUB_REF_NAME": "main"}, False), ({}, False),
+        ]:
+            with self.subTest(run):
+                self.assertEqual(change_base.is_promotion(on | run), expected)
+                for before in ({}, {"SCARAB_PROMOTION_POLICY": ""}, {"SCARAB_PROMOTION_POLICY": "transition"}):
+                    self.assertFalse(change_base.is_promotion(before | run))
+
     def test_a_checkout_that_knows_neither_has_none(self):
         self.assertIsNone(change_base.merge_base(self.root))
         with self.assertRaisesRegex(codex_review.ReviewError, "--pr-base"):

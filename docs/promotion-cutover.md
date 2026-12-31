@@ -45,6 +45,10 @@ The queue's workflow and the tests are the snapshot's own, so they are as good a
 that review and the owner's approval of the promotion are what they rest on. Before the cutover a promotion is refused,
 as `dev` is not yet where reviewed work lands.
 
+CI runs whole on a promotion, but for the comparisons of one change with its base (the growth of the correspondence
+baseline, the record of re-pin inventories, the secret scan under the base's own settings): each change had them when it
+entered `dev`, and they do not hold for hundreds of changes together (`scripts/change_base.py`).
+
 A failed check does not run again by itself when a test run ends: run it again on the pull request.
 `SCARAB_PROMOTION_POLICY` is a repository variable: absent or `transition` until the cutover, then `dev-only-main`; an
 unknown value fails.

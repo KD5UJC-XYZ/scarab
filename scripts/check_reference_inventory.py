@@ -180,24 +180,19 @@ def check_scope(scope: dict, builds: dict[str, dict[str, str]], pins: list[dict]
 
 
 class Base:
-    """The change's base, found as `check_correspondence.py` finds its own: on a pull request in CI the merge
-    commit's first parent (which must be there), elsewhere where it left main or dev, where that history is at
-    hand. `revision` is None when there is none to read, and `reason` says why."""
+    """The change's base (`change_base.base`). `revision` is None when there is none to read, and `reason` says why."""
 
     def __init__(self, root: Path, environment: dict[str, str]):
         self.root = root
         self.revision: str | None = None
         self.reason = ''
-        if environment.get('GITHUB_ACTIONS') == 'true' and environment.get('GITHUB_EVENT_NAME') == 'pull_request':
-            done = self.git('rev-parse', '--verify', '--quiet', 'HEAD^1')
-            if done.returncode != 0:
-                raise ri.InventoryError('the pull request\'s target is not in this checkout: check it out two commits deep')
+        start = change_base.base(root, environment)
+        if isinstance(start, str):
+            self.revision = start
+        elif start.missing:
+            raise ri.InventoryError(start.reason)
         else:
-            self.revision = change_base.merge_base(root)
-            if self.revision is None:
-                self.reason = 'no history of origin/main here'
-            return
-        self.revision = done.stdout.strip()
+            self.reason = start.reason
 
     def git(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(['git', '-C', str(self.root), *args], capture_output=True, text=True)

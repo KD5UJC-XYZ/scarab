@@ -898,18 +898,11 @@ Base = dict[str, str] | str | NoBase
 
 def base_files(root: Path, environment: dict[str, str]) -> Base:
     """The files of the map at the change's base; or why there is no base to compare with, as a
-    string where that is allowed and as `NoBase` where it is not. On a pull request in CI the base is the merge
-    commit's first parent, which must be there; elsewhere it is where the change left main or dev
-    (`change_base.py`), where that history is at hand."""
-    def git(*args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True)
-    if environment.get('GITHUB_ACTIONS') == 'true' and environment.get('GITHUB_EVENT_NAME') == 'pull_request':
-        base = git('rev-parse', '--verify', '--quiet', 'HEAD^1')
-        if base.returncode != 0:
-            return NoBase('the pull request\'s target is not in this checkout: check it out two commits deep')
-        return revision_files(root, base.stdout.strip())
-    start = change_base.merge_base(root)
-    return 'no history of origin/main here' if start is None else revision_files(root, start)
+    string where that is allowed and as `NoBase` where it is not (`change_base.base`)."""
+    start = change_base.base(root, environment)
+    if isinstance(start, change_base.NoBase):
+        return NoBase(start.reason) if start.missing else start.reason
+    return revision_files(root, start)
 
 
 def base_baseline(base: Base) -> dict[str, dict] | str:

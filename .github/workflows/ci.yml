@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Tells a promotion of dev, whose changes were each compared with their base when they entered dev, from one change
+  # (scripts/change_base.py).
+  SCARAB_PROMOTION_POLICY: ${{ vars.SCARAB_PROMOTION_POLICY }}
+
 # A newer push to a pull request cancels its older run. Every other run, each push to main among them, has a group of
 # its own, so it is never cancelled, and never replaced while it waits (guard `ci-parity`, scripts/guards.json).
 concurrency:
@@ -351,7 +356,9 @@ jobs:
       # the generator or ReferenceBuild.scala: the `reference-inventory` guard checks the lists' decisions offline,
       # and this that the lists are what upstream holds. HEAD^1 is the target branch on a pull request.
       - name: Reference inventories as upstream holds them
-        run: python3 scripts/reference_inventory.py verify --changed-since HEAD^1
+        run: |
+          if python3 scripts/change_base.py --is-promotion; then echo 'a promotion: verified as each change entered dev'; exit 0; fi
+          python3 scripts/reference_inventory.py verify --changed-since HEAD^1
       # In an environment of its own with the pinned changelog tool; scripts/preflight runs the same script.
       - name: Unit tests (no Docker)
         run: python3 scripts/script_tests.py -v
@@ -447,7 +454,8 @@ jobs:
       # gitleaks 8.24.3, pinned by digest. Default rules plus .gitleaks.toml, whose allowlist is scoped to
       # generic-api-key, named fixture paths with AND value checks, two scrubbed historical commits and one
       # exact public CHaP trust root. On pull_request / merge_group a second step also runs with the base
-      # commit's .gitleaks.toml so a pull request cannot widen the allowlist that scans it (#1167).
+      # commit's .gitleaks.toml so a pull request cannot widen the allowlist that scans it (#1167). A promotion
+      # brings the allowlist and what it allows together, each reviewed on dev.
       - name: gitleaks over every commit reachable from the checkout
         run: |
           docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
@@ -459,6 +467,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
+          if python3 scripts/change_base.py --is-promotion; then echo 'a promotion: scanned as each change entered dev'; exit 0; fi
           if [ -e .gitleaksignore ] || [ -L .gitleaksignore ]; then
             echo "unexpected .gitleaksignore in checkout" >&2
             exit 1
