@@ -54,23 +54,23 @@ trait BlsBackend:
 
   /** The answer to a case when equal expressions are one value, as a script's bound variable is:
     * each is computed once, and every operation that takes it is given the same `P1`, `P2` or `Ml`.
-    * The last operation is asked twice with the same values, and then each value must still be what
-    * its expression gives afresh ([[unchanged]]). An operation that changes an operand so gives
-    * another answer or a fault, though [[answer]] may be right.
+    * Then each value must still be what its expression gives afresh ([[unchanged]]), and the last
+    * operation, asked again with the same values, must answer the same. An operation that changes
+    * an operand so gives another answer or a fault, though [[answer]] may be right. The values are
+    * compared before the second asking, which could undo a change: a negation, made twice, is none.
     */
   final def answerSharing(query: BlsQuery): BlsAnswer =
     answered(
-      (asked(query), asked(query)).tupled
-        .run(Made(shares = true))
-        .flatMap { case (made, (first, again)) =>
-          Either
-            .cond(
-              first == again,
-              first,
-              BlsFault(s"$first, then $again when asked again with the same values")
-            )
-            .flatTap(_ => unchanged(made))
-        }
+      for
+        (made, first) <- asked(query).run(Made(shares = true))
+        _ <- unchanged(made)
+        again <- asked(query).runA(made)
+        _ <- Either.cond(
+          first == again,
+          (),
+          BlsFault(s"$first, then $again when asked again with the same values")
+        )
+      yield first
     )
 
   /** A fault if a value that was made and used is no longer the value of its expression. Points are

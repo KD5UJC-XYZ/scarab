@@ -52,12 +52,12 @@ import xyz.kd5ujc.scarab.uplc.oracle.SplitRng
   *
   * Of a script that fails, Scarab's error is compared: the builtin, its failure and the log line,
   * and for an argument of the wrong type the builtin, the position and the type it had, but not the
-  * type that was expected. Scalus's evaluator gives one failure for every builtin and no log, so only that is asked
-  * of it here; [[ScalusBls]] compares the whole text of its refusals. Scalus's budget of a failing
-  * script is not compared exactly ([[budgetsFit]]). No budget of the reference is read here. Those
-  * of its conformance cases are compared with Scarab's in `CekConformanceSuite` and with Scalus's
-  * in `ScalusThreeWayEvaluationSuite`, and those of `plutus-unlifting-bounds` with both in the
-  * latter.
+  * type that was expected. Scalus's evaluator gives one failure for every builtin and no log, so
+  * only that is asked of it here; [[ScalusBls]] compares the whole text of its refusals. Scalus's
+  * budget of a failing script is not compared exactly ([[budgetsFit]]). No budget of the reference
+  * is read here. Those of its conformance cases are compared with Scarab's in `CekConformanceSuite`
+  * and with Scalus's in `ScalusThreeWayEvaluationSuite`, and those of `plutus-unlifting-bounds`
+  * with both in the latter.
   */
 final class ScalusBlsThreeWaySuite extends ScalaCheckSuite:
   override val munitTimeout = scala.concurrent.duration.Duration(10, "min")

@@ -117,7 +117,7 @@ abstract class BlsOracleGate(directory: Path) extends munit.FunSuite:
 
   test("a library whose answers stay right though it writes to an operand is told apart") {
     MutatingBls.silent.foreach { wrong =>
-      val first = BlsReplay.disagreements(wrong.backend, running(wrong)).nextOption
+      val first = BlsReplay.disagreements(wrong.backend, running(wrong)).nextOption()
       assert(
         first.exists(d => d.contains("with shared values") && d.contains("was changed by")),
         s"${wrong.backend.name}: $first"

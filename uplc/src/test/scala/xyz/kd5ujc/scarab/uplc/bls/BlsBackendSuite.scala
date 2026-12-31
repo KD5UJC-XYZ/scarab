@@ -113,23 +113,22 @@ final class BlsBackendSuite extends FunSuite:
       ) ++
         Vector("b", "c", "e(b,c)", "e((a+b),c).e(a,-d)==e(b,c)")
     )
-    // one value for each expression of a group; the last operation is asked twice
+    // one value for each expression of a group
     val sharing = Recording()
     sharing.answerSharing(query)
+    val last = "e((a+b),c).e(a,-d)==e(b,c)"
     val expected =
       Vector("a", "b", "(a+b)", "c", "e((a+b),c)", "d", "-d", "e(a,-d)", "e((a+b),c).e(a,-d)") ++
-        Vector("e(b,c)") ++ Vector.fill(2)("e((a+b),c).e(a,-d)==e(b,c)")
-    // what follows compares the values with fresh ones
+        Vector("e(b,c)", last)
+    // between the two askings the values are compared with fresh ones
     assertEquals(sharing.calls.take(expected.size), expected)
+    assertEquals(sharing.calls.last, last)
   }
 
   test("one expression is another value in each group") {
     val sharing = Recording()
     sharing.answerSharing(FinalVerify(Loop(a, a), Loop(a, a)))
-    assertEquals(
-      sharing.calls.take(5),
-      Vector("a", "a", "e(a,a)") ++ Vector.fill(2)("e(a,a)==e(a,a)")
-    )
+    assertEquals(sharing.calls.take(4), Vector("a", "a", "e(a,a)", "e(a,a)==e(a,a)"))
   }
 
   test("a failure of the production operations that names another builtin is a fault") {
