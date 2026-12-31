@@ -27,7 +27,7 @@ def version(revision, text="cardano-node 11.2.4 - linux-x86_64 - ghc-9.6"):
 
 NODE_11_1 = version("938cba990357ae7c4b7f95c8f75dd9d31174bbeb", "cardano-node 11.1.3 - linux-x86_64 - ghc-9.6")
 NODE_11_2 = version("206291115de9cc2c6661827e60748468062f421b")
-NODE_12_0 = version("d9ee5c7aae585c611c1f16111da100955451b998") + "software tag 0x000c0010 - 786448\n"
+NODE_12_0 = version("3d11801b2dbec354dfcd66943981f553a6b0093b") + "software tag 0x000c0010 - 786448\n"
 
 
 class BuildOfTest(unittest.TestCase):

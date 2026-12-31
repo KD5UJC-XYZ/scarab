@@ -28,6 +28,7 @@ class NodeRelease(enum.Enum):
     V11_2_1 = ("11.2.1", "90bc1cd9380a78a63091ff673f8c5693152c8f60", NodeBuild.RELEASE_11_2)
     V11_2_4 = ("11.2.4", "206291115de9cc2c6661827e60748468062f421b", NodeBuild.RELEASE_11_2)
     V12_0_0 = ("12.0.0", "d9ee5c7aae585c611c1f16111da100955451b998", NodeBuild.RELEASE_12_0)
+    V12_0_1 = ("12.0.1", "3d11801b2dbec354dfcd66943981f553a6b0093b", NodeBuild.RELEASE_12_0)
 
     def __init__(self, version, revision, build):
         self.version, self.revision, self.build = version, revision, build

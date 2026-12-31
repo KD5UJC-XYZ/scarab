@@ -11,7 +11,7 @@
 
 For a devnet cluster use `devnet.py e2e --oracle` / `devnet.py oracle`. The Haskell side is the reference
 image's db-analyser (`cardano-reference-11.1.3:local`), run in Docker, or with `--reference-build 11.2` or `12.0` the
-one of 11.2.4 or 12.0.0, given with `--analyser`; everything else is standard library.
+one of 11.2.4 or 12.0.1, given with `--analyser`; everything else is standard library.
 """
 import argparse
 import json

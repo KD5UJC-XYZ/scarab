@@ -106,7 +106,7 @@ compares at every epoch boundary the follower digested (`scripts/oracle/devnet.p
 `oracle-summary.json` of the run directory and in the `oracle` block of `e2e-summary.json`.
 An analyser applies its own release's rules and writes that release's `state` layout, so each build is judged by
 one of its own (`ANALYSERS`, [`scripts/oracle/analyse.py`](../../scripts/oracle/analyse.py)): the `11.1` build by the
-one every reference image has, 11.1.3's, the `11.2` build by 11.2.4's and the `12.0` build by 12.0.0's. No image has the
+one every reference image has, 11.1.3's, the `11.2` build by 11.2.4's and the `12.0` build by 12.0.1's. No image has the
 last two. Take the one you need out of its pinned release archive once and name it in the run:
 
 ```sh
@@ -114,18 +114,18 @@ python3 scripts/prepare_reference_image.py --release 11.2.4 --download --analyse
 python3 scripts/devnet.py e2e --node-image cardano-reference-11.2.4:local --reference-build 11.2 \
   --oracle --analyser "$D/analyser-11.2.4/db-analyser"
 
-python3 scripts/prepare_reference_image.py --release 12.0.0 --download --analyser "$D/analyser-12.0.0"
-python3 scripts/devnet.py soak --node-image cardano-reference-12.0.0:local --reference-build 12.0 \
-  --oracle --analyser "$D/analyser-12.0.0/db-analyser"
+python3 scripts/prepare_reference_image.py --release 12.0.1 --download --analyser "$D/analyser-12.0.1"
+python3 scripts/devnet.py soak --node-image cardano-reference-12.0.1:local --reference-build 12.0 \
+  --oracle --analyser "$D/analyser-12.0.1/db-analyser"
 ```
 
-`e2e` runs no pool of 12.0.0, so the `12.0` build is judged in `soak`, whose chain is in Conway.
+`e2e` runs no pool of 12.0.1, so the `12.0` build is judged in `soak`, whose chain is in Conway.
 
 The comparison checks the SHA-256 of the program the container runs and records it under `analyser` in the summary.
 11.2.4's refuses a node configuration that names a genesis file without its hash, and `cardano-testnet` writes none, so
-on a devnet it reads a copy of the configuration with the hashes filled in. 12.0.0's gets the same copy, and would do without the hashes.
+on a devnet it reads a copy of the configuration with the hashes filled in. 12.0.1's gets the same copy, and would do without the hashes.
 It compares nothing when pool 1's node is not of the analyser's own release (11.2.1's is not 11.2.4's, although both
-are build 11.2) or a start in the follower's log is not of its build; `devnet.py oracle` finds that out before it stops
+are build 11.2; nor is a node of 12.0.0 judged, although its archive holds the same `db-analyser` as 12.0.1's) or a start in the follower's log is not of its build; `devnet.py oracle` finds that out before it stops
 the follower. A build without an analyser of its own is refused. `oracle_compare.py reference`, `project` and `compare` take
 `--reference-build 11.2` and `12.0` too, `reference` with the same `--analyser`.
 

@@ -451,7 +451,8 @@ class BoundaryCoverageTest(unittest.TestCase):
 class AnalyserTest(unittest.TestCase):
     """A db-analyser judges only a run of its own release: the follower's build and pool 1's node have to be it."""
     REVISION = {"11.1": "938cba990357ae7c4b7f95c8f75dd9d31174bbeb", "11.2": "206291115de9cc2c6661827e60748468062f421b",
-                "12.0": "d9ee5c7aae585c611c1f16111da100955451b998",
+                "12.0": "3d11801b2dbec354dfcd66943981f553a6b0093b",
+                "12.0.0": "d9ee5c7aae585c611c1f16111da100955451b998",
                 "11.2.1": "90bc1cd9380a78a63091ff673f8c5693152c8f60"}
 
     def analyser(self, content=None, version="11.2.4"):
@@ -466,7 +467,7 @@ class AnalyserTest(unittest.TestCase):
         file = pathlib.Path(directory.name) / "db-analyser"
         own = f"the analyser of {version}".encode()
         file.write_bytes(own if content is None else content)
-        build = {"11.2.4": NodeBuild.RELEASE_11_2, "12.0.0": NodeBuild.RELEASE_12_0}[version]
+        build = {"11.2.4": NodeBuild.RELEASE_11_2, "12.0.1": NodeBuild.RELEASE_12_0}[version]
         entry = dataclasses.replace(analyse.ANALYSERS[build], sha256=hashlib.sha256(own).hexdigest())
         table = patch.dict(analyse.ANALYSERS, {build: entry})
         table.start()
@@ -485,7 +486,7 @@ class AnalyserTest(unittest.TestCase):
 
     def test_a_run_of_another_build_or_node_is_refused(self):
         from oracle.analyse import REFERENCE_IMAGE as own
-        given, given_12 = self.analyser(), self.analyser(version="12.0.0")
+        given, given_12 = self.analyser(), self.analyser(version="12.0.1")
         for build, images in ((None, None), ("11.1", None), ("11.1", ["2=ref:12.0"]), ("11.1", [own]),
                               (None, [f"1={own}"]), (None, ["ref:12.0", f"1={own}"])):
             self.require(build, images)
@@ -506,6 +507,8 @@ class AnalyserTest(unittest.TestCase):
         given = self.analyser()
         with self.assertRaisesRegex(SystemExit, "pool 1 runs cardano-node 11.2.1, and the db-analyser is of 11.2.4"):
             self.require("11.2", ["ref:11.2.1"], given)
+        with self.assertRaisesRegex(SystemExit, "pool 1 runs cardano-node 12.0.0, and the db-analyser is of 12.0.1"):
+            self.require("12.0", ["ref:12.0.0"], self.analyser(version="12.0.1"))
         self.assertIn("pool 1 runs cardano-node 11.2.1", self.refused_run(self.start("11.2"), "11.2.1", given))
 
     def test_a_comparison_that_cannot_be_made_leaves_the_follower_running(self):
@@ -609,8 +612,8 @@ class AnalyserTest(unittest.TestCase):
 
     def test_a_cluster_whose_first_pool_runs_another_node_is_not_compared(self):
         self.assertIn("give --analyser", self.refused_run(self.start("11.1"), "11.2"))
-        self.assertIn("give --analyser, the one of 12.0.0", self.refused_run(self.start("12.0"), "12.0"))
-        for node, version in (("11.2", "11.2.4"), ("12.0", "12.0.0")):
+        self.assertIn("give --analyser, the one of 12.0.1", self.refused_run(self.start("12.0"), "12.0"))
+        for node, version in (("11.2", "11.2.4"), ("12.0", "12.0.1")):
             self.assertIn("the follower's log names",
                           self.refused_run(self.start("11.1"), node, self.analyser(version=version)))
 
@@ -664,10 +667,10 @@ class AnalyserTest(unittest.TestCase):
     def test_a_run_is_compared_with_the_analyser_of_its_own_release(self):
         from oracle.analyse import GIVEN, IN_IMAGE
         from oracle.ledger import Layout
-        given, given_12 = self.analyser(), self.analyser(version="12.0.0")
+        given, given_12 = self.analyser(), self.analyser(version="12.0.1")
         for build, analyser, version, program, layout in (
                 ("11.1", None, "11.1.3", IN_IMAGE, Layout.NODE_11_1), ("11.2", given, "11.2.4", GIVEN, Layout.NODE_11_2),
-                ("12.0", given_12, "12.0.0", GIVEN, Layout.NODE_12_0)):
+                ("12.0", given_12, "12.0.1", GIVEN, Layout.NODE_12_0)):
             summary, failures, ran, layouts = self.compared_run(build, analyser)
             with self.subTest(build):
                 self.assertEqual((failures, summary["matched"], summary["analyser"]["version"]), ([], 1, version))
@@ -677,7 +680,7 @@ class AnalyserTest(unittest.TestCase):
     def test_a_result_says_what_was_not_compared(self):
         for said in ({}, {"notProjected": ["a pool's BLS key"]}):
             logged = []
-            summary, failures, _, _ = self.compared_run("12.0", self.analyser(version="12.0.0"), logged, **said)
+            summary, failures, _, _ = self.compared_run("12.0", self.analyser(version="12.0.1"), logged, **said)
             with self.subTest(said):
                 self.assertEqual((failures, summary["matched"]), ([], 1))
                 self.assertIn("not equality of the whole state", summary["neverCompared"]["scope"])
@@ -709,7 +712,7 @@ class AnalyserTest(unittest.TestCase):
                     "DijkstraGenesisHash": f"hash:{devnet.ENV}/dijkstra-genesis.json"}))
 
     def test_another_program_in_the_container_judges_nothing(self):
-        for build, analyser in (("11.1", None), ("11.2", self.analyser()), ("12.0", self.analyser(version="12.0.0"))):
+        for build, analyser in (("11.1", None), ("11.2", self.analyser()), ("12.0", self.analyser(version="12.0.1"))):
             with self.subTest(build):
                 self.assertIn("the container's /bin/db-analyser is not the db-analyser of",
                               self.refused_run(self.start(build), build, analyser, in_container=h(5)))

@@ -228,13 +228,13 @@ def main():
                              "blocks under a load past the ranking block; reference only unless --follow")
     lt.add_argument("--node-image", metavar="IMAGE",
                     help="every pool runs the cardano-node, and the scenario the cardano-cli, of IMAGE, a reference image "
-                         "of scripts/prepare_reference_image.py for a release that knows Leios (12.0.0); the genesis "
+                         "of scripts/prepare_reference_image.py for a release that knows Leios (12.0.1); the genesis "
                          "files and configuration stay the Leios image's, and --follow mirrors that release's build")
     lt.add_argument("--pools", type=int, default=5, help="block-producing reference pools, each with a BLS key "
                     "(any four of five equal pools reach the 0.75 quorum)")
     lt.add_argument("--undelegated-pool", action="store_true",
                     help="also register a pool with a BLS key that nobody delegates to and no node runs: the Leios build "
-                         "seats it on the committee, cardano-node 12.0.0 does not (GetLeiosCommittee, with --follow)")
+                         "seats it on the committee, cardano-node 12.0 does not (GetLeiosCommittee, with --follow)")
     lt.add_argument("--epoch-length", type=int, default=800, help="slots per epoch (twice 4k/f)")
     lt.add_argument("--slot-length", type=float, default=0.1,
                     help="slot length in seconds; the Leios periods are the testnet's scaled by it")
@@ -715,7 +715,7 @@ def main():
     oc.set_defaults(run=oracle)
     for judged in (sk, e2, oc):
         judged.add_argument("--analyser", metavar="FILE",
-                            help="for the oracle: the db-analyser of 11.2.4 or 12.0.0, which no reference image has "
+                            help="for the oracle: the db-analyser of 11.2.4 or 12.0.1, which no reference image has "
                                  "(`prepare_reference_image.py --release <version> --analyser <directory>`)")
     sub.add_parser("down", help="remove the containers and the run directory").set_defaults(run=down)
     for scenario in (f, sk, rl, e2, sub.choices["restart"]):
