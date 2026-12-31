@@ -532,9 +532,8 @@ class ReferenceRunTest(unittest.TestCase):
                 self.assertEqual(len(self.launched), 3)
                 for argv in self.launched:
                     self.assertEqual(argv[argv.index("--entrypoint") + 1], release.program)
-                    self.assertEqual(f"{(self.root / 'work' / 'db-analyser').resolve()}:{analyse.GIVEN}:ro" in argv,
-                                     analyser is not None)
-                self.assertFalse((self.root / "work" / "db-analyser").exists())
+                    self.assertEqual(any(a.endswith(f":{analyse.GIVEN}:ro") for a in argv), analyser is not None)
+                self.assertEqual(self.checked_copies(), [])
 
     def test_every_epoch_runs_the_analyser_that_was_checked(self):
         release, file = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
@@ -548,12 +547,32 @@ class ReferenceRunTest(unittest.TestCase):
         self.run_reference(release, analyser=file, seed_every=5)
         self.assertEqual(ran, [b"the pinned one"] * 3)
 
-    def test_an_analyser_replaced_before_the_run_is_refused(self):
+    def checked_copies(self):
+        return list((self.root / "work").glob(f"{reference.CHECKED}*"))
+
+    def test_an_analyser_replaced_or_gone_before_the_run_is_refused(self):
         release, file = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
-        file.write_bytes(b"another one")
-        with self.assertRaisesRegex(analyse.NoAnalyser, "is not the db-analyser of 12.0.1"):
-            self.run_reference(release, analyser=file)
-        self.assertEqual(self.launched, [])
+        for change, said in ((lambda: file.write_bytes(b"another one"), "is not the db-analyser of 12.0.1"),
+                             (file.unlink, "No such file")):
+            change()
+            with self.subTest(said), self.assertRaisesRegex(analyse.NoAnalyser, said):
+                self.run_reference(release, analyser=file)
+            self.assertEqual((self.launched, self.checked_copies()), ([], []))
+
+    def test_an_analyser_in_the_working_directory_is_left_there(self):
+        release, given = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
+        (self.root / "work").mkdir()
+        file = given.rename(self.root / "work" / "db-analyser")
+        self.assertEqual(len(self.run_reference(release, analyser=file)), 3)
+        self.assertEqual(file.read_bytes(), b"the pinned one")
+
+    def test_the_copy_of_an_interrupted_run_is_removed_also_when_nothing_is_left_to_do(self):
+        release, file = self.given_analyser(analyse.NodeBuild.RELEASE_12_0)
+        self.run_reference(release, analyser=file)
+        (self.root / "work" / f"{reference.CHECKED}ab_12xyz").mkdir()
+        self.launched.clear()
+        self.run_reference(release, analyser=file)
+        self.assertEqual((self.launched, self.checked_copies()), ([], []))
 
     def test_an_analyser_that_cannot_be_started_ends_the_run(self):
         from unittest import mock

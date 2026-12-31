@@ -13,24 +13,27 @@ runs `db-analyser --store-ledger <slot> --analyse-from <previous slot>` once per
 epoch of blocks, one snapshot write), keeps only the newest snapshot and writes the projection. Everything is
 resumable: epochs already in the index are skipped.
 """
+import contextlib
 import hashlib
 import json
 import os
 import pathlib
 import re
 import shutil
+import tempfile
 import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from . import ledger
-from .analyse import ANALYSERS, GIVEN, Analyser, AnalyserError, NodeBuild, REFERENCE_IMAGE, require_pinned
+from .analyse import ANALYSERS, GIVEN, Analyser, AnalyserError, NoAnalyser, NodeBuild, REFERENCE_IMAGE, require_pinned
 
 OWN = ANALYSERS[NodeBuild.RELEASE_11_1]
 
 
 EXTENSIONS = ("chunk", "primary", "secondary")  # the files of one chunk of an ImmutableDB
+CHECKED = "checked-analyser-"  # begins the name of the directory of a run's own db-analyser
 INPUT = "/input"  # where a db-analyser container has the source's ImmutableDB, read-only
 
 
@@ -119,17 +122,23 @@ def require_whole(target, listed):
                                 "let a node open it first")
 
 
+@contextlib.contextmanager
 def own_analyser(release, analyser, work):
-    """The file every container of the run gets as its analyser: a copy of `analyser` in `work`, checked to be the one of
-    `release`, so that a file replaced during the run is not run. None when the image has the analyser."""
+    """The file every container of the run gets as its analyser: a copy of `analyser` in a new directory in `work`,
+    checked to be the one of `release`, so that a file replaced during the run is not run. None when the image has the
+    analyser."""
     if release.program != GIVEN:
-        return None
-    copy = work / "db-analyser"
-    copy.unlink(missing_ok=True)  # an interrupted run's
-    shutil.copyfile(analyser, copy)
-    copy.chmod(0o755)
-    require_pinned(release, copy)
-    return copy
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix=CHECKED, dir=work) as directory:
+        copy = pathlib.Path(directory) / "db-analyser"
+        try:
+            shutil.copyfile(analyser, copy)
+        except OSError as error:
+            raise NoAnalyser(f"--analyser {analyser}: {error}") from error
+        copy.chmod(0o755)
+        require_pinned(release, copy)
+        yield copy
 
 
 def docker_launch(config_dir, db, source, cpus, memory, name, network_none=False, full_ledger_validation=False,
@@ -299,14 +308,13 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
         "analyser": release.version, "live": live, "fullLedgerValidation": full_ledger_validation, "threshold": threshold,
         "epochSlots": epoch_slots, "byronEpochs": byron_epochs, "byronEpochSlots": byron_epoch_slots})
     source.claim(index.rows)
-    for left in [d for d in work.iterdir() if re.fullmatch(r"seeds?|seg\d+", d.name)]:
+    for left in [d for d in work.iterdir() if re.fullmatch(rf"seeds?|seg\d+|{CHECKED}\w+", d.name)]:
         shutil.rmtree(left)  # an interrupted run's
     todo = [(e, epoch_start(e, epoch_slots, byron_epochs, byron_epoch_slots))
             for e in range(first_epoch, last_epoch + 1) if e not in index.rows]
     if not todo:
         source.require_unchanged()
         return index.rows
-    checked = own_analyser(release, analyser, work)
     segments = [todo[i:i + seed_every] for i in range(0, len(todo), seed_every)]
     seeds = [threading.Event() for _ in segments]
     seed_dir = work / "seeds"
@@ -393,15 +401,14 @@ def run(config_dir, db, work, out, epoch_slots, first_epoch, last_epoch, jobs=4,
             shutil.rmtree(d, ignore_errors=True)
             shutil.rmtree(src, ignore_errors=True)
 
-    try:
-        with ThreadPoolExecutor(max_workers=jobs + 1) as pool:
-            futures = [pool.submit(seed_chain)] + [pool.submit(segment_worker, i) for i in range(len(segments))]
-            for f in futures:
-                f.result()
-    finally:  # however the run ends, no later one takes up rows of a source that changed
-        if checked is not None:
-            checked.unlink(missing_ok=True)
-        source.require_unchanged()
+    with own_analyser(release, analyser, work) as checked:
+        try:
+            with ThreadPoolExecutor(max_workers=jobs + 1) as pool:
+                futures = [pool.submit(seed_chain)] + [pool.submit(segment_worker, i) for i in range(len(segments))]
+                for f in futures:
+                    f.result()
+        finally:  # however the run ends, no later one takes up rows of a source that changed
+            source.require_unchanged()
     if failed:
         raise NotProjected(failed)
     return index.rows
