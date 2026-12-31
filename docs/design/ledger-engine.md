@@ -332,7 +332,8 @@ of a proposal, a vote and the end of an epoch; the engine refuses such a genesis
 Four things are the caller's obligations, stated on the constructor: that the outputs are the whole set, that the state is of the
 configuration's chain, that it is as its last block left it (a session's own `state` is not), and that the
 slot is before Byron's end. The last needs the next era's start, which the state only implies once an update is stable;
-[`consensus-engine`](consensus-engine.md) places the header. No address is asset-locked, as cardano-node configures its ledger; one
+[`consensus-engine`](consensus-engine.md) places the header. The genesis is one its reader gives: the parameters of one
+made by hand are not checked. No address is asset-locked, as cardano-node configures its ledger; one
 configured otherwise refuses payments from the addresses it locks.
 
 **Outcomes**, in one total match:
