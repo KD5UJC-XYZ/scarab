@@ -46,7 +46,7 @@ import xyz.kd5ujc.scarab.network.{
 import xyz.kd5ujc.scarab.network.Peers.*
 import xyz.kd5ujc.scarab.network.selection.PeerPopulation
 import xyz.kd5ujc.scarab.node.log.LogSamples
-import xyz.kd5ujc.scarab.protocol.{EbHash, EbPoint, TxBitmaps}
+import xyz.kd5ujc.scarab.protocol.{Era, EbHash, EbPoint, TxBitmaps}
 import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word32, Word64}
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
@@ -160,6 +160,7 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
         ),
         extras
       ),
+      Era.Dijkstra,
       None,
       None,
       LeiosViews.bounded(Word32.wrap(260000))

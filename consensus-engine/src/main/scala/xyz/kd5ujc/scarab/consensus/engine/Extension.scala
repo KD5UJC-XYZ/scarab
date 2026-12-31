@@ -95,6 +95,7 @@ private[engine] object Extension:
                   anchor.afterVoting.toLong,
                   anchor.tip,
                   parent.standing.protocol,
+                  parent.standing.era,
                   h,
                   None,
                   envelope,

@@ -5,4 +5,7 @@
   the era, then the era's own rules. In several cases near the end of Byron the node waited for a header the reference
   refuses, or refused one the reference waits for. No header of the recorded chains changes from accepted to refused.
 - A Byron header after a Shelley block gets the reference's answer: none past the forecast, and a refusal for its place
-  or its era within it. The node refused it for want of a Byron ledger.
+  or its era within it. The node refused it for want of a Byron ledger. On a chain that starts in Shelley the slot of such
+  a header is still read with the wrong length of a Byron epoch, so the answer can differ there.
+- A header of the era the node's ledger forecasts, after a block of a later era, waits for the ledger to advance. The node
+  judged it with the later era's state.

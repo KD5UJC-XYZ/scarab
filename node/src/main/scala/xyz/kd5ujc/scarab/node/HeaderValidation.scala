@@ -60,6 +60,8 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
     *   update whether the next epoch is of the next era ([[HardForkConfig.forecastEra]])
     * @param parent
     *   the header the checked one extends, the tip of `prev` (none at the chain's origin)
+    * @param parentEra
+    *   that header's era, or the one the chain starts in
     * @param forecastLimit
     *   for an anchor still in Byron only, whose `ledger` is the one translated into Shelley: the
     *   exclusive bound of its forecast, which replaces the anchor's own
@@ -71,6 +73,7 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
       tip: Option[BlockRef],
       parent: Option[BlockRef],
       prev: ProtocolState,
+      parentEra: Era,
       h: Header.Shelley,
       forecastLimit: Option[BigInt] = None,
       genericEnvelope: Either[HeaderError, Unit] = Right(())
@@ -98,7 +101,18 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
       )
       .getOrElse(
         ShelleyHeaderRules
-          .prepare(ledger, afterVoting, tip, prev, h, forecastLimit, genericEnvelope, cfg, glob)
+          .prepare(
+            ledger,
+            afterVoting,
+            tip,
+            prev,
+            parentEra,
+            h,
+            forecastLimit,
+            genericEnvelope,
+            cfg,
+            glob
+          )
           .map(ShelleyValidated(_, LeiosView.WithoutLeios, LeiosCert.Absent))
       )
 

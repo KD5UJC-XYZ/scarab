@@ -29,7 +29,7 @@ import xyz.kd5ujc.scarab.ledger.{
 }
 import xyz.kd5ujc.scarab.node.forge.ForgedChain
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
-import xyz.kd5ujc.scarab.protocol.ChainSync
+import xyz.kd5ujc.scarab.protocol.{Era, ChainSync}
 import xyz.kd5ujc.scarab.ledger
 import scala.concurrent.duration.*
 
@@ -62,6 +62,7 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
   private def before: NodeHeaderState.Shelley =
     NodeHeaderState.Shelley(
       forged.states(index - 1).protocol,
+      Era.Conway,
       Some(ref(forged.headers(index - 1))),
       forged.genesis.consensus.byron.firstShelleyEpoch
     )

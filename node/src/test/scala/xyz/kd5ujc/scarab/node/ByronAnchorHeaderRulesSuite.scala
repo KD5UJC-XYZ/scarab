@@ -26,7 +26,9 @@ class ByronAnchorHeaderRulesSuite extends FunSuite:
   private val parent = BlockRef(5, Bytes(Vector.fill(32)(7.toByte)), 3)
 
   /** The rules with Shelley from the epoch `shelley`, or learned from the ledger, which does not
-    * know it at the genesis; `k` is of Byron's forecast only.
+    * know it at the genesis; `k` is of Byron's forecast only. With one k for both eras Shelley's
+    * window, at least 3k slots, always ends after Byron's forecast of 2k: a greater `k` here only
+    * holds the rule to the reference's source, where the two bounds are separate.
     */
   private def rules(shelley: Option[BigInt], k: BigInt): NodeHeaderRules[MirrorState] =
     val praos = setup.praos
@@ -87,8 +89,8 @@ class ByronAnchorHeaderRulesSuite extends FunSuite:
     case b: NodeHeaderState.Byron => b.copy(previous = Some(parent))
     case other                    => fail(s"not a Byron header state: $other")
 
-  private def shelleyParent(first: Option[BigInt]): NodeHeaderState =
-    NodeHeaderState.Shelley(anchor.protocol, Some(parent), first)
+  private def shelleyParent(first: Option[BigInt], era: Era = Era.Shelley): NodeHeaderState =
+    NodeHeaderState.Shelley(anchor.protocol, era, Some(parent), first)
 
   /** What decides a header. */
   private enum Decided derives CanEqual:
@@ -180,14 +182,47 @@ class ByronAnchorHeaderRulesSuite extends FunSuite:
           case OwnRules => AnchorBehind
           case other    => other
         assertEquals(judged(previous, main(slot)), expected, s"main, slot $slot")
+        // none of the slots in Byron starts an epoch: Byron's envelope refuses the boundary block,
+        // which takes no state of the parent
         assertEquals(
           judged(previous, boundary(slot, parent.blockNo + 1)),
-          expected,
+          byronHeader,
           s"boundary, slot $slot"
         )
         assertEquals(judged(previous, shelley(slot)), shelleyHeader, s"Shelley, slot $slot")
       }
     }
+  }
+
+  test("a Shelley header after a parent of a later era waits for the ledger, once it is placed") {
+    val r = rules(Some(4), 5)
+    Vector(Era.Allegra, Era.Alonzo, Era.Babbage, Era.Conway).foreach { era =>
+      def judged(h: Header) = r.validate(anchor, None, shelleyParent(Some(4), era), h)
+      Vector(200, 274).foreach(slot =>
+        assertEquals(decided(judged(shelley(slot))), AnchorBehind, s"$era, slot $slot")
+      )
+      assertEquals(decided(judged(shelley(10))), inByron)
+      assertEquals(decided(judged(shelley(275))), Range)
+      assertEquals(
+        judged(shelley(200) match
+          case h: Header.Shelley => h.copy(blockNo = 9)
+          case other             => other),
+        Outcome.Invalid(HeaderError.Structure(HeaderStructureProblem.BlockNumber(9, 4)))
+      )
+    }
+  }
+
+  test("the refusal for the era names the view's protocol version, Shelley's from its genesis") {
+    val r = rules(Some(4), 5)
+    def refused(h: Header) = r.validate(anchor, None, byronParent(r), h)
+    assertEquals(
+      refused(main(200)),
+      Outcome.Invalid(HeaderError.Envelope(EnvelopeError.WrongEra(Era.Byron, Era.Shelley, 4, 2)))
+    )
+    assertEquals(
+      refused(shelley(10)),
+      Outcome.Invalid(HeaderError.Envelope(EnvelopeError.WrongEra(Era.Shelley, Era.Byron, 0, 0)))
+    )
   }
 
   test("the range is judged before the envelope, and the envelope before the era") {

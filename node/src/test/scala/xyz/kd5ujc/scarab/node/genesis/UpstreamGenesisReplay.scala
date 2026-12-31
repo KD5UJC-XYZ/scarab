@@ -186,7 +186,7 @@ object UpstreamGenesisReplay extends munit.Assertions:
           )
           val protocol = ProtocolState.initial(Era.Babbage, Bytes(Vector.fill(32)(0.toByte)))
           def headerState(previous: Option[BlockRef]): NodeHeaderState =
-            NodeHeaderState.Shelley(protocol, previous, None)
+            NodeHeaderState.Shelley(protocol, Era.Babbage, previous, None)
           val headerRules = new HeaderRules[Ledger, NodeHeaderState]
             with HeaderRules.Timing[Ledger, NodeHeaderState]:
             def at(state: Ledger) = headerState(state.previous)

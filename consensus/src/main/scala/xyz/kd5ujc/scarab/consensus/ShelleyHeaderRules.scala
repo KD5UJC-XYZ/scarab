@@ -24,6 +24,9 @@ object ShelleyHeaderRules:
     *   the tip of the ledger, from which the view is forecast
     * @param prev
     *   the chain-dependent state after the parent of `h`
+    * @param parentEra
+    *   the era of that parent, or the one the chain starts in; once the envelope holds, there is no
+    *   verdict under a forecast of an earlier era
     * @param forecastLimit
     *   for an anchor still in Byron only, whose `ledger` is the one translated into Shelley: the
     *   exclusive bound of its forecast, which replaces the anchor's own
@@ -37,6 +40,7 @@ object ShelleyHeaderRules:
       afterVoting: Long,
       tip: Option[BlockRef],
       prev: ProtocolState,
+      parentEra: Era,
       h: Header.Shelley,
       forecastLimit: Option[BigInt],
       genericEnvelope: Either[HeaderError, Unit],
@@ -84,9 +88,10 @@ object ShelleyHeaderRules:
           )
           .leftMap(HeaderError.Envelope(_))
       val delegations = ledger.genDelegsAt(h.slot)
-      HeaderRules.Prepared.Check(() =>
+      val placed = genericEnvelope.flatMap(_ => envelope)
+      def check = HeaderRules.Prepared.Check(() =>
         val checked: Either[HeaderError | ProviderDefect, ProtocolState] =
-          genericEnvelope.flatMap(_ => envelope).flatMap { _ =>
+          placed.flatMap { _ =>
             ProtocolHeader
               .fromHeader(h, glob.referenceBuild)
               .leftMap(HeaderError.Structure(_))
@@ -140,6 +145,12 @@ object ShelleyHeaderRules:
           }
         HeaderRules.outcome(checked)
       )
+      if expected.ordinal < parentEra.ordinal then
+        placed.fold(
+          HeaderRules.Prepared.Invalid(_),
+          _ => HeaderRules.Prepared.Unknown(HeaderRules.ForecastReason.AnchorBehindParent(tipSlot))
+        )
+      else check
 
   /** The exclusive bound of the forecast of a ledger in a Shelley-based era with this tip. */
   private def bound(tip: Option[BlockRef], geometry: EpochGeometry): BigInt =

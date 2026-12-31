@@ -31,6 +31,7 @@ class GenesisHeaderGateSuite extends FailsOnUncaught:
       IO.raiseError(new AssertionError(problem.message))
   private def at(height: BigInt): NodeHeaderState = NodeHeaderState.Shelley(
     ProtocolState.initial(Era.Babbage, Bytes.empty),
+    Era.Babbage,
     None,
     Some(height)
   )

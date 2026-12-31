@@ -370,7 +370,8 @@ is a defect of the node of its own, not of stage 2, and is corrected first in a 
 Byron anchor goes through it: the range, `HeaderEnvelope`, the era, then Byron's or Shelley's rules. The envelope takes the
 kind of the parent (`HeaderEnvelope.Parent`), so a boundary block after a Shelley parent has the next number.
 `ShelleyHeaderRules.refuseByron` answers a Byron header under a Shelley anchor. `NodeHeaderState` keeps nothing of a ledger, and its Byron
-case names the parent by one `BlockRef`. The other homes of the envelope's rule do not change: the engine gives a
+case names the parent by one `BlockRef`; its Shelley case names the parent's era, and under a forecast of an earlier era a header
+that passes the envelopes gets no verdict, as in the engine, from a Shelley anchor too. The other homes of the envelope's rule do not change: the engine gives a
 Shelley parent always, and the chain of recent blocks, the imports and the finality oracle hold blocks already judged, whose
 order they check alone. The length of the Byron epoch for a chain that starts in Shelley is not corrected here: it changes
 the decoder's input, and is a pull request of its own.

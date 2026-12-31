@@ -6,7 +6,7 @@
    "evidence": [
     "ByronAnchorHeaderRulesSuite"
    ],
-   "note": "The era of the view of a slot and the forecast's exclusive bound, from a ledger still in Byron: Byron's before a known end or with none known, Shelley's from the end on. One function where the reference composes the combinator's forecast with each era's; the views themselves are made where they are used. The bounds are BigInt sums, where the reference's Word64 ones wrap near slot 2^64",
+   "note": "The era of the view of a slot and the forecast's exclusive bound, from a ledger still in Byron: Byron's before a known end or with none known, Shelley's from the end on. One function where the reference composes the combinator's forecast with each era's; the views themselves are made where they are used. The bounds are BigInt sums and the first Shelley slot a BigInt product, where the reference's Word64 ones wrap near slot 2^64; a wrapped product also changes the era",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
    "structure": "differs",
    "upstream": [

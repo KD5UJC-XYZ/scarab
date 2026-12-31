@@ -410,6 +410,7 @@ class LeiosNotifyRelaySuite extends FailsOnUncaught:
           )
         )
       ),
+      Era.Dijkstra,
       None,
       None,
       LeiosViews.bounded(Word32.wrap(260000))

@@ -97,7 +97,7 @@ object LeiosChainSync:
         Raise[F, PeerError]
     ): F[Unit] =
       val (state, bound) = predecessor match
-        case NodeHeaderState.Shelley(protocol, _, _, leiosView, _) =>
+        case NodeHeaderState.Shelley(protocol, _, _, _, leiosView, _) =>
           (
             protocol.dep match
               case ChainDepState.Praos2(p) => Some(p)

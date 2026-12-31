@@ -40,7 +40,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64
 }
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, EraLedgerState, MirrorState, PraosState}
-import xyz.kd5ujc.scarab.consensus.HeaderRules.Outcome
+import xyz.kd5ujc.scarab.consensus.HeaderRules.{ForecastReason, Outcome}
 import xyz.kd5ujc.scarab.node.forge.{ForgedChain, ForgedChainSetup}
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.{EraRead, ErasStates, InEra}
@@ -64,6 +64,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
   private def before(i: Int): NodeHeaderState.Shelley =
     NodeHeaderState.Shelley(
       if i == 0 then forged.genesis.protocol else forged.states(i - 1).protocol,
+      Era.Conway,
       forged.headers.take(i).lastOption.map(ref),
       forged.genesis.consensus.byron.firstShelleyEpoch
     )
@@ -135,6 +136,27 @@ class HeaderRulesSuite extends ScalaCheckSuite:
           )
         )
       )
+
+  test("a header of the ledger's era waits where its parent is of a later era, once placed") {
+    val i = 10
+    val (state, tip) = anchor(i, 0)
+    val header = forged.headers(i)
+    val later = before(i).copy(era = Era.Dijkstra)
+    def judged(h: Header) = rules.validate(state, tip, later, h)
+    assertEquals(rules.validate(state, tip, before(i), header), Outcome.Valid(expected(i)))
+    assertEquals(
+      judged(header),
+      Outcome.Later(ForecastReason.AnchorBehindParent(tip.fold(BigInt(0))(_.slot)))
+    )
+    assertEquals(
+      judged(header.copy(blockNo = header.blockNo + 1)),
+      Outcome.Invalid(
+        HeaderError.Structure(
+          HeaderStructureProblem.BlockNumber(header.blockNo + 1, header.blockNo)
+        )
+      )
+    )
+  }
 
   test("a gate started at our tip accepts the next header after our chain rolled that block back") {
     val result = (for
@@ -464,6 +486,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
   private def shortBefore(i: Int): NodeHeaderState.Shelley =
     NodeHeaderState.Shelley(
       if i == 0 then shortChain.genesis.protocol else shortChain.states(i - 1).protocol,
+      Era.Conway,
       shortChain.headers.take(i).lastOption.map(ref),
       shortChain.genesis.consensus.byron.firstShelleyEpoch
     )
@@ -525,7 +548,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
     val header = forged.headers.head.copy(slot = limit)
     assertEquals(
       rules.validate(forged.genesis, None, rules.at(forged.genesis), header),
-      Outcome.Later(xyz.kd5ujc.scarab.consensus.HeaderRules.ForecastReason.Horizon(limit, 0))
+      Outcome.Later(ForecastReason.Horizon(limit, 0))
     )
   }
 
@@ -535,7 +558,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
     assert(header.slot >= 5000)
     assertEquals(
       rules.validate(original.genesis, None, rules.at(original.genesis), header),
-      Outcome.Later(xyz.kd5ujc.scarab.consensus.HeaderRules.ForecastReason.Horizon(header.slot, 0))
+      Outcome.Later(ForecastReason.Horizon(header.slot, 0))
     )
   }
 

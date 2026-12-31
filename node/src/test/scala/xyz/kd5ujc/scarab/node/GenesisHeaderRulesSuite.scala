@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.{BlockRef, HeaderRules}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.{Block, Header, HeaderError, HeaderStructureProblem}
+import xyz.kd5ujc.scarab.ledger.byron.ByronLedger
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.protocol.Era
 
@@ -68,8 +69,8 @@ class GenesisHeaderRulesSuite extends FunSuite:
         // the state read from a ledger names its whole block, a boundary block as one
         assertEquals(
           check.at(anchor) match
-            case NodeHeaderState.Byron(_, _, previous)         => previous
-            case NodeHeaderState.Shelley(_, previous, _, _, _) => previous
+            case NodeHeaderState.Byron(_, _, previous)            => previous
+            case NodeHeaderState.Shelley(_, _, previous, _, _, _) => previous
           ,
           tip,
           s"header $i"
@@ -121,7 +122,9 @@ class GenesisHeaderRulesSuite extends FunSuite:
     }
 
   for (name, readCapture) <- Vector("every-era" -> (() => eras), "preprod" -> (() => preprod)) do
-    test(s"$name headers around the handover are never refused, however old the anchor") {
+    test(
+      s"$name headers around the handover are valid within the forecast, and wait past it, from every anchor"
+    ) {
       val c = readCapture()
       val check = rules(c)
       val shelley = c.blocks.indexWhere(_.header.era != Era.Byron)
@@ -140,17 +143,34 @@ class GenesisHeaderRulesSuite extends FunSuite:
         parent <- followed.toVector :+ check.at(c.states(i))
         anchor <- 0 to i
       yield
-        val tip = c.blocks.lift(anchor - 1).map(b => ref(b.header))
-        check.validate(c.states(anchor), tip, parent, header) match
-          case HeaderRules.Outcome.Valid(next) =>
-            next match
-              case NodeHeaderState.Byron(pbft, _, _) =>
-                assertEquals(pbft, c.states(i + 1).consensus.byron.pbft, s"header $i from $anchor")
-              case shelley: NodeHeaderState.Shelley =>
-                assertEquals(shelley.state, c.states(i + 1).protocol, s"header $i from $anchor")
-            true
-          case HeaderRules.Outcome.Later(_) => false
-          case other                        => fail(s"header $i from $anchor: $other")
+        val (state, tip) = (c.states(anchor), c.blocks.lift(anchor - 1).map(b => ref(b.header)))
+        val next = tip.fold(BigInt(0))(_.slot + 1)
+        val window = c.setup.geometry.stabilityWindow.toBigInt
+        // the end of the anchor's forecast, exclusive
+        val bound = state.consensus.byron.ledger match
+          case Some(ledger) =>
+            val cfg = c.setup.byronRules.getOrElse(fail("no Byron rules"))
+            cfg.configuredShelleyEpoch
+              .orElse(ByronLedger.transition(cfg.ledger, ledger))
+              .map(_ * cfg.ledger.epochSlots)
+              .filter(header.slot >= _)
+              // at the origin the Byron ledger is at slot 0
+              .fold(next.max(1) + 2 * c.setup.byronHistory.k)(_ + window)
+          case None => next + window
+        val outcome = check.validate(state, tip, parent, header)
+        if header.slot >= bound then
+          outcome match
+            case HeaderRules.Outcome.Later(HeaderRules.ForecastReason.Horizon(slot, _)) =>
+              assertEquals(slot, header.slot)
+            case other => fail(s"header $i from $anchor, past $bound: $other")
+        else
+          outcome match
+            case HeaderRules.Outcome.Valid(NodeHeaderState.Byron(pbft, _, _)) =>
+              assertEquals(pbft, c.states(i + 1).consensus.byron.pbft, s"header $i from $anchor")
+            case HeaderRules.Outcome.Valid(shelley: NodeHeaderState.Shelley) =>
+              assertEquals(shelley.state, c.states(i + 1).protocol, s"header $i from $anchor")
+            case other => fail(s"header $i from $anchor, before $bound: $other")
+        header.slot < bound
       val (valid, later) = outcomes.partition(identity)
       assert(valid.size > 100 && later.nonEmpty, s"${valid.size} valid, ${later.size} waiting")
     }
@@ -247,10 +267,21 @@ class GenesisHeaderRulesSuite extends FunSuite:
     val check = rules(c)
     val second = c.blocks.indexWhere(_.era == Era.Shelley) + 1
     val header = c.blocks(second).header
-    // the learned end of Byron is not known at the origin, whose forecast ends at slot 4,321
-    assertEquals(
-      check.validate(c.states.head, None, check.at(c.states(second)), header),
-      HeaderRules.Outcome.Later(HeaderRules.ForecastReason.Horizon(header.slot, 0))
+    // the state the first Shelley header left, from the ledger that has learned the end of Byron
+    val followed = check.validate(
+      c.states(second - 1),
+      Some(ref(c.blocks(second - 2).header)),
+      check.at(c.states(second - 1)),
+      c.blocks(second - 1).header
+    ) match
+      case HeaderRules.Outcome.Valid(next) => next
+      case other                           => fail(s"the first Shelley header: $other")
+    // the end of Byron is not known at the origin, whose forecast ends at slot 4,321
+    Vector(followed, check.at(c.states(second))).foreach(parent =>
+      assertEquals(
+        check.validate(c.states.head, None, parent, header),
+        HeaderRules.Outcome.Later(HeaderRules.ForecastReason.Horizon(header.slot, 0))
+      )
     )
   }
 

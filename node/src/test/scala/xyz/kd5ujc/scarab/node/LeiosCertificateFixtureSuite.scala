@@ -110,14 +110,14 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
       case other               => fail(s"block 24193: $other")
 
   private def viewOf(state: NodeHeaderState): LeiosView = state match
-    case NodeHeaderState.Shelley(_, _, _, view, _) => view
-    case other                                     => fail(s"not a Shelley header state: $other")
+    case NodeHeaderState.Shelley(_, _, _, _, view, _) => view
+    case other                                        => fail(s"not a Shelley header state: $other")
 
   /** What the header a state follows claims of its block's certificate, as its validation read it.
     */
   private def claimOf(state: NodeHeaderState): LeiosCert = state match
-    case NodeHeaderState.Shelley(_, _, _, _, claimed) => claimed
-    case other                                        => fail(s"not a Shelley header state: $other")
+    case NodeHeaderState.Shelley(_, _, _, _, _, claimed) => claimed
+    case other => fail(s"not a Shelley header state: $other")
 
   /** The chain-dependent state after 24,192: the parent of the certifying block. */
   private lazy val parent: Praos2.State =

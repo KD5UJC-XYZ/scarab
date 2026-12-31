@@ -33,6 +33,7 @@ enum NodeHeaderState:
   )
   case Shelley(
       state: ProtocolState,
+      era: Era,
       previous: Option[BlockRef],
       firstEpoch: Option[BigInt],
       leiosView: LeiosView = LeiosView.WithoutLeios,
@@ -40,15 +41,15 @@ enum NodeHeaderState:
   )
 
   def protocol: Option[ProtocolState] = this match
-    case Shelley(state, _, _, _, _) => Some(state)
-    case _: Byron                   => None
+    case Shelley(state, _, _, _, _, _) => Some(state)
+    case _: Byron                      => None
 
   /** The Leios view the header this state follows was validated against, and what the header claims
     * of its block's Leios certificate: neither for a Byron state.
     */
   def leios: (LeiosView, LeiosCert) = this match
-    case Shelley(_, _, _, view, claimed) => (view, claimed)
-    case _: Byron                        => (LeiosView.WithoutLeios, LeiosCert.Absent)
+    case Shelley(_, _, _, _, view, claimed) => (view, claimed)
+    case _: Byron                           => (LeiosView.WithoutLeios, LeiosCert.Absent)
 
 /** Header validation never counts an unchecked header. Its Byron ledger forecast is the native
   * exclusive NOW+1+2k bound (Byron/Ledger/Ledger.hs:268–320), and its first Shelley view uses the
@@ -88,6 +89,7 @@ final class NodeHeaderRules[S](
       // 2416493b); a ledger that cannot be read leaves it unknown
       NodeHeaderState.Shelley(
         state.protocol,
+        state.era,
         state.tipBlock,
         state.consensus.byron.firstShelleyEpoch,
         state.ledger(None) match
@@ -125,6 +127,7 @@ final class NodeHeaderRules[S](
                 tip,
                 old.previous,
                 old.state,
+                old.era,
                 h,
                 genericEnvelope = envelope(old, h)
               ),
@@ -223,6 +226,7 @@ final class NodeHeaderRules[S](
   ): Prepared[NodeHeaderState] = outcome.map(next =>
     NodeHeaderState.Shelley(
       next.protocol,
+      header.era,
       Some(BlockRef(header.slot, header.hash, header.blockNo)),
       first,
       next.leiosView,
@@ -235,7 +239,7 @@ final class NodeHeaderRules[S](
     val (parent, kind) = previous match
       case NodeHeaderState.Byron(_, _, block) =>
         (block, HeaderEnvelope.Parent.byron(block.exists(_.boundary)))
-      case NodeHeaderState.Shelley(_, block, _, _, _) =>
+      case NodeHeaderState.Shelley(_, _, block, _, _, _) =>
         (block, HeaderEnvelope.Parent.ShelleyBased)
     HeaderEnvelope.check(config.checkpoints)(parent, header, kind)
 
@@ -258,7 +262,10 @@ final class NodeHeaderRules[S](
             header.era,
             forecast.era,
             forecast.epoch,
-            BigInt(ledger.update.adoptedVersion.major)
+            (forecast, handOver) match
+              case (_: ByronForecast.InShelley, Some(genesis)) =>
+                genesis.protocolParams.protocolMajor
+              case _ => BigInt(ledger.update.adoptedVersion.major)
           )
         )
         def judged: Prepared[NodeHeaderState] =
@@ -272,10 +279,12 @@ final class NodeHeaderRules[S](
                   // the parent is in Shelley, which this anchor does not know of: there is no
                   // PBFT state to go on from until our chain advances
                   case _: NodeHeaderState.Shelley =>
-                    generic.fold(
-                      Prepared.Invalid(_),
-                      _ => Prepared.Unknown(ForecastReason.AnchorBehindParent(ledger.lastSlot))
-                    )
+                    generic
+                      .flatMap(_ => boundarySlot(cfg, h))
+                      .fold(
+                        Prepared.Invalid(_),
+                        _ => Prepared.Unknown(ForecastReason.AnchorBehindParent(ledger.lastSlot))
+                      )
               case (view: ByronForecast.InShelley, h: Header.Shelley) =>
                 enterShelley(anchor, tip, previous, h, view, generic)
               case (_: ByronForecast.InByron, _: Header.Shelley) |
@@ -287,7 +296,23 @@ final class NodeHeaderRules[S](
           case _: Header.Byron => judged
       case _ => Prepared.Invalid(HeaderError.Structure(HeaderStructureProblem.MissingByronLedger))
 
-  /** The rules of Byron: the slot of a boundary block, then PBFT. */
+  /** Byron's own envelope: a boundary block is in the first slot of an epoch
+    * (`additionalEnvelopeChecks`, `Byron/Ledger/HeaderValidation.hs:54-69`, ouroboros-consensus
+    * 82ecba32).
+    */
+  private def boundarySlot(
+      cfg: ByronRules.Config,
+      header: Header.Byron
+  ): Either[HeaderError, Unit] =
+    Either.cond(
+      !header.boundary || header.slot % cfg.ledger.epochSlots == 0,
+      (),
+      HeaderError.Structure(
+        HeaderStructureProblem.UnexpectedBoundarySlot(header.slot, cfg.ledger.epochSlots)
+      )
+    )
+
+  /** The rules of Byron: its envelope, then PBFT. */
   private def validateByron(
       cfg: ByronRules.Config,
       ledger: ByronLedgerState,
@@ -295,14 +320,8 @@ final class NodeHeaderRules[S](
       header: Header.Byron,
       genericEnvelope: Either[HeaderError, Unit]
   ): Prepared[NodeHeaderState] =
-    genericEnvelope match
+    genericEnvelope.flatMap(_ => boundarySlot(cfg, header)) match
       case Left(error) => Prepared.Invalid(error)
-      case Right(_) if header.boundary && header.slot % cfg.ledger.epochSlots != 0 =>
-        Prepared.Invalid(
-          HeaderError.Structure(
-            HeaderStructureProblem.UnexpectedBoundarySlot(header.slot, cfg.ledger.epochSlots)
-          )
-        )
       case Right(_) =>
         val ticked = ByronLedger.tick(cfg.ledger, ledger, header.slot)
         Prepared.Check(() =>
@@ -344,6 +363,7 @@ final class NodeHeaderRules[S](
     yield prepared.map(next =>
       NodeHeaderState.Shelley(
         next,
+        header.era,
         Some(BlockRef(header.slot, header.hash, header.blockNo)),
         None
       )
@@ -375,9 +395,9 @@ final class NodeHeaderRules[S](
       case Left(error) =>
         Prepared.Invalid(HeaderError.Structure(HeaderStructureProblem.Transition(error)))
       case Right(nes) =>
-        val (parent, state) = previous match
-          case old: NodeHeaderState.Shelley => (old.previous, old.state)
-          case old: NodeHeaderState.Byron   => (old.previous, translatedDep(old))
+        val (parent, state, era) = previous match
+          case old: NodeHeaderState.Shelley => (old.previous, old.state, old.era)
+          case old: NodeHeaderState.Byron   => (old.previous, translatedDep(old), Era.Byron)
         wrap(
           ShelleyHeaderForecast[S](
             config.copy(geometry = forecast.geometry),
@@ -389,6 +409,7 @@ final class NodeHeaderRules[S](
             tip,
             parent,
             state,
+            era,
             header,
             forecastLimit = Some(forecast.bound),
             genericEnvelope = genericEnvelope
@@ -440,7 +461,7 @@ object NodeHeaderRules:
       predecessor: NodeHeaderState
   ): CertRb =
     val certifiable = predecessor match
-      case NodeHeaderState.Shelley(protocol, _, _, _, _) =>
+      case NodeHeaderState.Shelley(protocol, _, _, _, _, _) =>
         protocol.dep match
           case ChainDepState.Praos2(state) => LeiosRollForward.stateAnnouncement(state)
           case ChainDepState.Praos(_) | ChainDepState.TPraos(_) | ChainDepState.PBft(_) => None
