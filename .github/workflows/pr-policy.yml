@@ -25,6 +25,8 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  # the runs of the promotion's tests (scripts/promotion_evidence.py)
+  actions: read
 
 concurrency:
   group: pr-policy-${{ github.event.pull_request.number || github.ref }}
@@ -160,6 +162,13 @@ jobs:
             --one-off-states "$RUNNER_TEMP/one-off-states.jsonl" --comments "$RUNNER_TEMP/comments.jsonl" \
             --reviews "$RUNNER_TEMP/reviews.jsonl" --merge-base "$RUNNER_TEMP/merge-base.txt" \
             --patch-series "$RUNNER_TEMP/patch-series.jsonl"
+      # A pull request into main from promote/<commit>: the commit is on dev and the promotion's tests passed on it.
+      - name: Read the evidence of a promotion
+        if: github.event_name == 'pull_request_target'
+        env:
+          SCARAB_REPORT_POLICY_FAILURE: "true"
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/promotion_evidence.py --event "$GITHUB_EVENT_PATH"
       # Every pull request the group's commit holds passes the policy again, read anew from the API and git
       # (scripts/merge_group_policy.py); a read that fails fails the group.
       - name: Validate the merge group

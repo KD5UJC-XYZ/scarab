@@ -23,6 +23,11 @@ no longer passes. Every read fails closed: an answer of the API or a commit that
    (`check_body`, with the patch series of a rebase, `scripts/patch_series.py`) and the preflight waiver in GitHub's
    rendering of the body (`check_preflight_waiver.validate`).
 
+After the cutover (mode `dev-only-main`), a group of `main` is instead one promotion: a merge commit of `main` and the
+snapshot of `dev` it promotes, with the snapshot's content (`promotion_entry`). A commit's green check is not its pull
+request's, so the entry's own pull request must be the promotion, and its evidence is read anew
+(`scripts/promotion_evidence.py`): the commit is on `dev` and the promotion's tests passed on it.
+
 Git reads a bare repository (`--git-dir`, created when missing) with the whole history of commits and trees, never
 shallow, and blobs on demand from its promisor remote (`--remote`, by default the repository on GitHub, with the token
 of `GH_TOKEN`). The API is read with `gh api`. Nothing of a pull request is checked out or run.
@@ -41,6 +46,7 @@ import check_preflight_waiver  # noqa: E402
 import codex_review  # noqa: E402
 import patch_series  # noqa: E402
 import pr_policy as policy  # noqa: E402
+import promotion_evidence  # noqa: E402
 from pr_policy import PolicyError, require  # noqa: E402
 
 PAGE = 100
@@ -59,7 +65,10 @@ QUEUE = """query($owner: String!, $name: String!, $branch: String!, $first: Int!
 
 def gh(*args):
     """The output of `gh api` with `args`; a failure fails the group."""
-    run = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
+    try:
+        run = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
+    except OSError as error:
+        raise PolicyError(f"gh api could not be started: {error}") from error
     require(run.returncode == 0, f"the API did not answer gh api {' '.join(args[:2])}: {run.stderr.strip()[:300]}")
     return run.stdout
 
@@ -170,6 +179,22 @@ def group_entries(git, entries, head, target_tip):
     return group
 
 
+def promotion_entry(git, entries, head, target_tip):
+    """The one entry of a promotion's group: the queue's commit `head` merges the snapshot of `dev` into a commit of
+    `main`, first parent `main`, second the snapshot, and its content is the snapshot's: `main` holds nothing that
+    `dev` lacks. The queue of `main` takes one pull request at a time."""
+    matched = [entry for entry in entries if entry["head"] == head]
+    require(len(matched) == 1, f"{len(matched)} entries of the merge queue have the group's commit {head[:9]}")
+    parents = git.parents(head)
+    require(len(parents) == 2, f"the queue's commit {head[:9]} has {len(parents)} parents: the queue of main must merge")
+    require(git.run("merge-base", "--is-ancestor", parents[0], target_tip, check=False).returncode == 0,
+            f"the first parent {parents[0][:9]} of the queue's commit is not a commit of main: another entry is ahead")
+    require(git.tree(head) == git.tree(parents[1]),
+            f"the queue's commit {head[:9]} does not hold exactly the snapshot {parents[1][:9]}: main has a change that "
+            "dev lacks")
+    return [dict(matched[0], parent=parents[0], snapshot=parents[1])]
+
+
 def check_entry_holds_head(git, entry, pr):
     """The entry's commit holds what the pull request's head as it stands merges to onto the entry's parent (`git
     merge-tree`, which finds the merge bases itself): the tree is bound, not the head's name, so a head reworded or
@@ -204,7 +229,12 @@ def check_pull_request(api, git, repository, repository_id, mode, target, target
     require(isinstance(pr, dict) and pr.get("number") == number and pr.get("state") == "open",
             f"#{number} is not an open pull request")
     require((pr.get("base") or {}).get("ref") == target, f"#{number} does not target {target}")
-    check_entry_holds_head(git, entry, pr)
+    if "snapshot" in entry:
+        require((pr.get("head") or {}).get("sha") == entry["snapshot"] and policy.promotion(pr),
+                f"#{number}: the queue's commit {entry['head'][:9]} does not merge its promote/<commit> branch")
+        promotion_evidence.check_commit(api, repository, entry["snapshot"])
+    else:
+        check_entry_holds_head(git, entry, pr)
     policy.evaluate(pr, repository, repository_id, mode)
     head = pr["head"]["sha"]
     merge_base = git.run("merge-base", target_tip, head).stdout.strip()
@@ -238,7 +268,9 @@ def check(event, repository, repository_id, mode, api, git, now):
     target, head = group_event["base"], group_event["headSha"]
     git.fetch(head, f"+refs/heads/{target}:refs/remotes/origin/{target}")
     target_tip = git.run("rev-parse", f"refs/remotes/origin/{target}^{{commit}}").stdout.strip()
-    entries = group_entries(git, queue_entries(api, repository, target), head, target_tip)
+    promoted = target == "main" and mode == "dev-only-main"
+    entries = (promotion_entry if promoted else group_entries)(git, queue_entries(api, repository, target), head,
+                                                               target_tip)
     failures, levels = [], {}
     for entry in entries:
         try:

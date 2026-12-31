@@ -669,10 +669,14 @@ def approval_record(text):
 
 
 def promotion(pr):
-    """A promotion of `dev` to `main` within the repository: the branch names and the repository of both sides."""
+    """A promotion of `dev` to `main` within the repository: from `promote/<commit>` at that commit, the snapshot of
+    `dev` it promotes, so a branch moved after its name was given is none. `scripts/promotion_evidence.py` checks that
+    the commit is on `dev` and passed the promotion's tests."""
     base, head = pr.get("base") or {}, pr.get("head") or {}
     base_repo, head_repo = base.get("repo") or {}, head.get("repo") or {}
-    return (head.get("ref") == "dev" and base.get("ref") == "main" and base_repo.get("id") is not None
+    return (isinstance(head.get("sha"), str) and COMMIT.fullmatch(head["sha"]) is not None
+            and head.get("ref") == f"promote/{head['sha']}" and base.get("ref") == "main"
+            and base_repo.get("id") is not None
             and head_repo.get("id") == base_repo.get("id") and head_repo.get("full_name") == base_repo.get("full_name"))
 
 
@@ -826,9 +830,8 @@ def evaluate(pr, repository, repository_id, mode):
     require(type(head.get("ref")) is str and bool(head["ref"]), "missing source branch")
     require(type(head.get("sha")) is str and COMMIT.fullmatch(head["sha"]), "missing full source commit")
     if mode == "dev-only-main" and base["ref"] == "main":
-        require(head["ref"] == "dev" and (head.get("repo") or {}).get("id") == repository_id
-                and (head.get("repo") or {}).get("full_name") == repository,
-                "main accepts only dev from the same repository")
+        require(promotion(pr), "main accepts only a promotion of dev: a pull request of this repository from "
+                "promote/<commit>, a branch at the commit of dev it names")
     return {"schemaVersion": 1, "repository": repository, "repositoryId": repository_id,
             "pullRequest": pr["number"], "mode": mode, "base": base["ref"],
             "head": head["ref"], "headSha": head["sha"],
