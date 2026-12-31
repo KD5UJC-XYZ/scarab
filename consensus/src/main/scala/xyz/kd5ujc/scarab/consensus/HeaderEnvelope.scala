@@ -2,44 +2,43 @@
 package xyz.kd5ujc.scarab.consensus
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.protocol.Era
 
 /** The envelope checks of every era (`validateEnvelope`, `HeaderValidation.hs:355-384`,
   * ouroboros-consensus 82ecba32): a header's number, slot and previous hash against the header
   * before it, in that order, then the configured checkpoints. An era's own limits are its rules'.
+  *
+  * A Byron boundary block has the number of the main block before it and the slot of the main block
+  * after it (`Byron/Ledger/HeaderValidation.hs:43-54`). Between two eras both advance
+  * (`HardFork/Combinator/Block.hs:248-277`). Only a boundary block can name the genesis, so only
+  * one can start a Byron chain (`Byron/Ledger/Block.hs:240-246`). The parent's era is not known
+  * here: a boundary header after a header of a later era, which the reference gives the next
+  * number, is the caller's to refuse, as a chain does not go back to Byron.
   */
 object HeaderEnvelope:
-  /** @param byronGenesis
-    *   the hash of the Byron genesis, of a chain that has one
-    * @param previous
+  /** @param previous
     *   the header `header` extends, none at the chain's origin
     * @param previousBoundary
     *   whether that header is a Byron boundary block's
     */
-  def check(checkpoints: HeaderCheckpoints, byronGenesis: Option[Bytes])(
+  def check(checkpoints: HeaderCheckpoints)(
       previous: Option[BlockRef],
       header: Header,
       previousBoundary: Boolean
   ): Either[HeaderError, Unit] =
-    val boundary = header match
-      case h: Header.Byron => h.boundary
-      case _               => false
     val first = BigInt(0)
     val expected =
-      previous.fold(first)(p => p.blockNo + (if boundary && !previousBoundary then 0 else 1))
+      previous.fold(first)(p =>
+        p.blockNo + (if header.isBoundary && !previousBoundary then 0 else 1)
+      )
     val minimum =
-      previous.fold(BigInt(0))(p => p.slot + (if previousBoundary && !boundary then 0 else 1))
+      previous.fold(BigInt(0))(p =>
+        p.slot + (if previousBoundary && header.isByronMain then 0 else 1)
+      )
     val expectedHash = previous.map(_.hash)
     // a Byron boundary header that names the genesis has none, as consensus's `headerPrevHash`
-    // reads it (`Header.predecessor`, #754, #1505)
-    val actualHash = header match
-      case h: Header.Byron if h.boundary => h.predecessor
-      case _ =>
-        header.prevHash.filterNot(h =>
-          header.era == Era.Byron && byronGenesis.contains(h) && previous.isEmpty
-        )
+    // reads it (#754, #1505)
+    val actualHash = header.predecessor
     for
       _ <- Either.cond(
         header.blockNo == expected,

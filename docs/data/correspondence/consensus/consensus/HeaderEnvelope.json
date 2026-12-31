@@ -1,11 +1,10 @@
 {
  "entries": {
   "def consensus.HeaderEnvelope.check": {
-   "class": "Gap",
-   "digest": "d505026e8b5868b6",
-   "note": "The number, the slot, the previous hash and the checkpoint, in the order of the reference, with Byron's rules for a boundary block; the additional checks of an era are its rules'. A Byron main header at Origin that names the genesis hash is taken as having no parent, where the reference refuses it, and a header of a later era may share the slot of a Byron boundary block, where the reference has the slot advance between eras",
-   "record": "https://github.com/KD5UJC-XYZ/scarab/issues/2024",
-   "structure": "differs",
+   "class": "Mirror",
+   "digest": "341b46a2abbc2bc3",
+   "note": "The number, the slot, the previous hash and the checkpoint, in the order of the reference, with Byron's rules for a boundary block within Byron and the combinator's between eras; the additional checks of an era are its rules', and a Byron header after one of a later era is the caller's to refuse",
+   "structure": "same",
    "upstream": [
     {
      "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HeaderValidation.hs",

@@ -612,14 +612,14 @@ are the ones most in need of a second reading.
 - **Pinned by:** [`HardForkSuite`](../consensus/src/test/scala/xyz/kd5ujc/scarab/consensus/HardForkSuite.scala), [`EraTransitionSuite`](../node/src/test/scala/xyz/kd5ujc/scarab/node/EraTransitionSuite.scala)
 - **Status:** confirmed in source
 
-#### IN-61 The first header of a chain that starts at Origin names the Byron genesis hash as its parent
+#### IN-61 The first header of a chain that starts in Byron names the Byron genesis hash as its parent
 
-- **Behaviour:** A header-first validator must accept any parent for the first header, since the parent is the Byron genesis hash rather than nothing.
-- **Era or protocol-version gate:** Chains that start at Origin.
-- **Upstream reference:** none cited in our docs.
+- **Behaviour:** The first Byron block is a boundary block, and what its header holds as the previous hash is the Byron genesis hash. A header-first validator must read a boundary header of epoch 0, or one with the "Genesis" tag, as having no parent, whatever bytes it holds there; the ledger compares the bytes. A main header always names a block, so one that names the genesis hash is refused at Origin.
+- **Era or protocol-version gate:** Byron chains that start at Origin.
+- **Upstream reference:** cardano-ledger f649f975 `Chain/Block/Block.hs:620-624` (`abobHdrPrevHash`); ouroboros-consensus 82ecba32 `Byron/Ledger/Block.hs:240-246` (`fromByronPrevHash`).
 - **Chain evidence:** Preprod from genesis with header-first validation.
-- **Pinned by:** [`HeaderGateSuite`](../node/src/test/scala/xyz/kd5ujc/scarab/node/HeaderGateSuite.scala)
-- **Status:** observed
+- **Pinned by:** [`GenesisNamingBoundarySuite`](../node/src/test/scala/xyz/kd5ujc/scarab/node/GenesisNamingBoundarySuite.scala), [`HeaderEnvelopeSuite`](../consensus/src/test/scala/xyz/kd5ujc/scarab/consensus/HeaderEnvelopeSuite.scala)
+- **Status:** confirmed in source
 
 ### Network, mini-protocols and queries
 
@@ -921,7 +921,7 @@ are the ones most in need of a second reading.
 | [IN-58](#in-58-the-tpraos-nonce-contribution-hashes-the-64-byte-vrf-output) | The TPraos nonce contribution hashes the 64-byte VRF output | TPraos | observed | Preview |
 | [IN-59](#in-59-tpraos-overlay-schedule-and-the-absence-of-a-threshold-check-in-overlay-slots) | TPraos overlay schedule and the absence of a threshold check in overlay slots | Shelley to Alonzo, d > 0 | confirmed in source | Preview epochs 0 and 1 |
 | [IN-60](#in-60-header-envelope-checks-and-the-timing-of-era-entry) | Header envelope checks and the timing of era entry | Shelley onwards | confirmed in source | Preview from genesis |
-| [IN-61](#in-61-the-first-header-of-a-chain-that-starts-at-origin-names-the-byron-genesis-hash-as-its-parent) | The first header of a chain that starts at Origin names the Byron genesis hash as its parent | Byron | observed | preprod from genesis |
+| [IN-61](#in-61-the-first-header-of-a-chain-that-starts-in-byron-names-the-byron-genesis-hash-as-its-parent) | The first header of a chain that starts in Byron names the Byron genesis hash as its parent | Byron | confirmed in source | preprod from genesis |
 | [IN-62](#in-62-chainsync-intersection-candidates-use-fibonacci-offsets) | ChainSync intersection candidates use Fibonacci offsets | all | confirmed in source | Preview sync; source review |
 | [IN-63](#in-63-a-blockfetch-range-of-full-blocks-can-exceed-the-10-mb-per-request-limit) | A BlockFetch range of full blocks can exceed the 10 MB per-request limit | all | observed | Preview sync |
 | [IN-64](#in-64-getsystemstart-answers-with-the-byron-genesis-starttime-and-that-start-is-the-slot-clock) | `GetSystemStart` answers with the Byron genesis `startTime`, and that start is the slot clock | all with a Byron genesis | observed | devnet `ntc`, `pool` |

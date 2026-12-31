@@ -20,7 +20,7 @@ import xyz.kd5ujc.scarab.protocol.Era
   * One answer is the engine's own: the reference has no forecast for a slot before the ledger's
   * block, and its client asks for none. Such a header's slot is not after its parent's either, so
   * it is refused for the first part of the envelope that is wrong. There is still no verdict where
-  * the parent's number or slot has no successor ([[WideQuantity]]).
+  * that check needs the successor of a number or a slot that has none ([[WideQuantity]]).
   *
   * A verdict is no better than the ledger given ([[LedgerAnchor]]): the engine cannot tell that a
   * part of it is wrong, and may then refuse a good header.

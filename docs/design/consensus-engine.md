@@ -158,7 +158,7 @@ The rules' error type also carries this build's own problems. One total match so
   Shelley k that does not fit in 32 bits, where the reference's voting threshold wraps
   (`Shelley/ShelleyHFC.hs`, `shelleyTransition`); the Leios and 12.0 builds, and a highest major version other than the
   releases' 11, until stage 3. It also refuses twice a stability window that does not fit in 64 bits, which the reference
-  wraps, epochs or KES periods of no slots, epochs of 2^63 slots or more, where the overlay schedule wraps, and a configured checkpoint whose hash is not of 32 bytes. The version is the one the configuration advertises, before the node's own limit of 11 is
+  wraps, epochs or KES periods of no slots, epochs of more than 2^63 slots, where the overlay schedule wraps, and a configured checkpoint whose hash is not of 32 bytes. The version is the one the configuration advertises, before the node's own limit of 11 is
   applied to it: with experimental hard forks a TPraos header is judged differently.
 - `Selection.start` takes the checkpoint with the first Shelley epoch when the configuration leaves the Byron span to be
   learned, as mainnet's and preprod's do, and resolves with it both the geometry and the globals' first epoch. It refuses:
@@ -279,8 +279,9 @@ geneses. One check connects a header to its parent, in Byron's terms too: only a
 repeats the number, and only a main block after a boundary one may share its slot; across eras the slot always grows.
 The header is read without the size hint only a network message carries. A main header at Origin that names the
 genesis hash has a parent in the reference: its previous hash is always a block's (`Byron/Ledger/Block.hs:240-246`,
-over `Chain/Block/Block.hs:620-624` of cardano-ledger), and only a boundary block can name the genesis. The node's
-envelope treats it as having none; that is corrected in the node before the move. Evidence: the whole recorded chain
+over `Chain/Block/Block.hs:620-624` of cardano-ledger), and only a boundary block can name the genesis. The
+node's envelope treated it as having none, and let a Shelley header share a boundary block's slot; both were corrected
+before the move. Planned evidence: the whole recorded chain
 of `fixtures/chain-dep`, all 789 blocks from Origin on one selection, and the preprod Byron headers.
 
 **Stage 3, Dijkstra.** `Praos2Headers`' header check moves to `consensus`, beside `Praos2` and `DijkstraCrossing`, which are

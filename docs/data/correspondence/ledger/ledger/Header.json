@@ -115,6 +115,13 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.Header#isByronMain",
+    "def ledger.Header.Byron#isByronMain"
+   ],
+   "reason": "An accessor of the header's kind, not an algorithm of the reference: it names the one kind of header that may share the slot of the boundary block before it; the rule itself is HeaderEnvelope.check's entry (#2024)"
+  },
+  {
+   "definitions": [
     "def ledger.Header.buildFor"
    ],
    "reason": "Compatibility helper mapping legacy no-build decoder overloads to historical era defaults (#85 Stage 6b)"

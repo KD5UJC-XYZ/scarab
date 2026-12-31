@@ -997,24 +997,25 @@ class ForgeSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught with ForgeFix
         h <- harness(p, ledgerWith(p, 1))
         _ <- (5000 until 5040).toList.traverse_(s => h.forger.step(s))
         // the tip, a block of a slot we lead, is marked as a boundary block: only the forger's
-        // choice of predecessor is under test, not the adoption of a block after a Conway one
+        // choice of predecessor is under test. No network has such a chain: a boundary block's slot
+        // is Byron's, which this forger does not lead, and only a Byron main block shares it. So
+        // the chain does not take the block: by then it has found the tip as the block's
+        // predecessor and accepted its number, and refuses its slot
         _ <- h.ref.update(c =>
           c.blocks.lastOption.fold(c)((r, s) =>
             c.copy(blocks = c.blocks.dropRight(1) :+ (r.copy(boundary = true) -> s))
           )
         )
         tip <- h.chain.flatMap(c => IO.fromOption(c.tipRef)(new AssertionError("no tip")))
-        first <- forgedIn(h)
-        _ <- h.forger.step(tip.slot)
-        all <- forgedIn(h)
-        stats <- h.forger.stats.total
+        stepped <- h.forger.step(tip.slot)
       yield
         assert(tip.boundary)
-        assertEquals(
-          all.drop(first.size).map(f => (f.slot, f.blockNo, f.prev)),
-          Vector((tip.slot, tip.blockNo + 1, Some(tip.hash)))
-        )
-        assertEquals(stats.skipped, Map.empty[ForgeEpochStats.Skip, Long])
+        stepped match
+          case Left(Fatal.Internal(ChainError.NotConnected(block, on, problem))) =>
+            assertEquals(on, tip.point)
+            assertNotEquals(block, tip.point)
+            assertEquals(problem, HeaderStructureProblem.SlotNumber(tip.slot, tip.slot + 1))
+          case other => fail(s"not forged on the boundary block: $other")
     }
   }
 

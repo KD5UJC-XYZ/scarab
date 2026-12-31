@@ -2,8 +2,10 @@
 package xyz.kd5ujc.scarab.consensus.engine
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.consensus.{ForkTrigger, HardForkConfig}
-import xyz.kd5ujc.scarab.ledger.{EnvelopeError, TestGeometry}
+import xyz.kd5ujc.scarab.consensus.{ForkTrigger, HardForkConfig, LedgerForecast}
+import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
+import xyz.kd5ujc.scarab.ledger.{EnvelopeError, PoolDistribution, TestGeometry, Verdicts}
 import xyz.kd5ujc.scarab.consensus.state.Word32
 import xyz.kd5ujc.scarab.ledger.state.{
   Build,
@@ -116,6 +118,13 @@ class ForecastSuite extends FunSuite:
     )
   }
 
+  /** The crypto module's verifiers, but for TPraos's proofs of the pool `two`. */
+  private val throwing: Verdicts = new Verdicts:
+    export Verdicts.Direct.{keyHash, opCert, praosVrf, takePrepared, witness}
+    def tpraosVrf(alpha: Bytes, vkey: Bytes, proof: Bytes, output: Bytes): Vrf.Result =
+      if vkey == two.vrfKey then throw IllegalStateException("broken")
+      else Verdicts.Direct.tpraosVrf(alpha, vkey, proof, output)
+
   /** On epochs of 10 slots, where a forecast reaches 15: the era of `next` from epoch 1 and `third`
     * from epoch 2, a block of each, and the first era's ledger, which still reaches slot 23 and
     * forecasts the second era there.
@@ -123,7 +132,8 @@ class ForecastSuite extends FunSuite:
   private def behind[A <: EraTag, B <: EraTag](
       first: ShelleyBasedEra[A],
       next: ShelleyBasedEra[B],
-      third: Era
+      third: Era,
+      last: Pool
   ): Unit =
     val second = EraNes.eraOf(next)
     val earlier =
@@ -132,8 +142,8 @@ class ForecastSuite extends FunSuite:
       earlier.map(_ -> BigInt(0)).toMap ++ Map(second -> BigInt(1), third -> BigInt(2))
     )
     val short = geometry().copy(epochLength = TestGeometry.slots(10))
-    val net = Net(first, short, forks = Some(forks))
-    val later = Net(next, short, forks = Some(forks))
+    val net = Net(first, short, forks = Some(forks), verdicts = throwing)
+    val later = Net(next, short, forks = Some(forks), verdicts = throwing)
     val origin = net.grow(net.origin, one, 8)
     val old = net.anchor(after(origin))
     val entered =
@@ -146,22 +156,36 @@ class ForecastSuite extends FunSuite:
     )
     // the reference checks the envelope before it reads the state
     refusal(further.extend(old, one.signed(third, net.fields(further, 21, in = third)))) match
-      case HeaderRefusal.Envelope(EnvelopeError.WrongEra(_, _, _, _)) => ()
-      case other                                                      => fail(s"$other")
+      case HeaderRefusal.Envelope(EnvelopeError.WrongEra(of, expected, _, _)) =>
+        assertEquals((of, expected), (third, second))
+      case other => fail(s"$other")
     // proved with the nonce after `entered`: a state cannot be taken back to the second era
     val tip = after(further).getOrElse(fail("no block"))
     val fields = net
-      .fields(entered, 21, in = second)
+      .fields(entered, 21, last, in = second)
       .copy(blockNo = tip.blockNo + 1, prevHash = Some(tip.hash))
     assertEquals(
-      noVerdict(further.extend(old, one.signed(second, fields))),
+      noVerdict(further.extend(old, last.signed(second, fields))),
       NoVerdict.Anchor(AnchorError.BehindParent(second, third))
+    )
+    // but what the ledger itself throws stays its own
+    val cause = IllegalStateException("broken")
+    val under = net.ledger(after(origin))
+    val broken = new LedgerForecast[A]:
+      export under.{definiteUpdateMajor, epoch, era, forecastParams, genDelegsAt}
+      def leaderPools(nextEpoch: Boolean): PoolDistribution = throw cause
+    val unread = LedgerAnchor.Shelley(after(origin), broken, Word32.fromUnsigned(0))
+    assertEquals(
+      noVerdict(further.extend(unread, last.signed(second, fields))),
+      NoVerdict.Thrown(cause)
     )
 
   test("a ledger whose forecast is in an era before the parent's gives no verdict") {
-    behind(ShelleyBasedEra.SShelley, ShelleyBasedEra.SAllegra, Era.Mary)
+    behind(ShelleyBasedEra.SShelley, ShelleyBasedEra.SAllegra, Era.Mary, one)
+    // nor does a verifier that throws hide it
+    behind(ShelleyBasedEra.SShelley, ShelleyBasedEra.SAllegra, Era.Mary, two)
     // the parent's state is Praos's and the forecast's era runs TPraos
-    behind(ShelleyBasedEra.SMary, ShelleyBasedEra.SAlonzo, Era.Babbage)
+    behind(ShelleyBasedEra.SMary, ShelleyBasedEra.SAlonzo, Era.Babbage, one)
   }
 
   /** `chain` in the last slot of epoch 0, whose definite update is to `major`. */

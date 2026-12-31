@@ -22,6 +22,7 @@ import xyz.kd5ujc.scarab.ledger.{
   SystemStart,
   TestGeometry,
   TestLedger,
+  Verdicts,
   VrfCert
 }
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals}
@@ -129,7 +130,8 @@ object HeaderKit:
       geometry: EpochGeometry = HeaderKit.geometry(),
       rollbackLimit: Int = 5,
       forks: Option[HardForkConfig] = None,
-      pools: PoolDistribution = distribution(one -> Rational(1, 2), two -> Rational(1, 2))
+      pools: PoolDistribution = distribution(one -> Rational(1, 2), two -> Rational(1, 2)),
+      verdicts: Verdicts = Verdicts.Direct
   ):
     val era: Era = EraNes.eraOf(witness)
     val params: ProtocolParams = TestLedger.params(HardForkConfig.eraProtVerLow(era))
@@ -139,7 +141,8 @@ object HeaderKit:
         globals(geometry),
         geometry,
         forks.getOrElse(startingIn(era)),
-        rollbackLimit
+        rollbackLimit,
+        verdicts = verdicts
       )
     )
 

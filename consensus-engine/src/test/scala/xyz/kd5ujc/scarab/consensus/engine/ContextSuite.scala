@@ -54,7 +54,7 @@ class ContextSuite extends FunSuite:
       refused(context(geometry().copy(epochLength = TestGeometry.slots(0)))),
       ContextError.EmptyEpochs
     )
-    val long = BigInt(2).pow(63)
+    val long = BigInt(2).pow(63) + 1
     assertEquals(
       refused(context(geometry().copy(epochLength = TestGeometry.slots(long.toLong)))),
       ContextError.LongEpochs(long)

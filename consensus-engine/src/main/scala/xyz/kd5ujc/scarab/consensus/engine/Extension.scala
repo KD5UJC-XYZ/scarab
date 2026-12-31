@@ -69,7 +69,7 @@ private[engine] object Extension:
     val parent = chain.tip
     val rules = parent.standing.rules
     val envelope =
-      HeaderEnvelope.check(context.checkpoints, None)(parent.block, h, previousBoundary = false)
+      HeaderEnvelope.check(context.checkpoints)(parent.block, h, previousBoundary = false)
     for
       _ <- placed(chain, anchor, rules.geometry).leftMap(NoVerdict.Anchor(_))
       verdict <- anchor.tip.filter(h.slot < _.slot) match
@@ -83,22 +83,24 @@ private[engine] object Extension:
         case None =>
           for
             _ <- forecast(rules.geometry, anchor.tip, h)
-            checked <- ledgerFault(anchor, rules, parent.standing.era, h)(
-              Outcomes.of(
-                ShelleyHeaderRules
-                  .prepare(
-                    anchor.ledger,
-                    anchor.afterVoting.toLong,
-                    anchor.tip,
-                    parent.standing.protocol,
-                    h,
-                    None,
-                    envelope,
-                    rules.config,
-                    rules.globals
-                  )
-                  .result
+            // reads the ledger: what that throws is the ledger's, and not taken for the verifier's
+            prepared <- caught(
+              Right(
+                ShelleyHeaderRules.prepare(
+                  anchor.ledger,
+                  anchor.afterVoting.toLong,
+                  anchor.tip,
+                  parent.standing.protocol,
+                  h,
+                  None,
+                  envelope,
+                  rules.config,
+                  rules.globals
+                )
               )
+            )
+            checked <- ledgerFault(anchor, rules, parent.standing.era, h)(
+              Outcomes.of(prepared.result)
             )
           yield checked.fold(
             HeaderVerdict.Refused(_),
@@ -121,8 +123,8 @@ private[engine] object Extension:
   /** `outcome`, or no verdict where the ledger and not the header decided it. The envelope's
     * failures stand: the reference checks it before it reads the parent's state (`validateHeader`,
     * `HeaderValidation.hs:501-522`, ouroboros-consensus 82ecba32) and before the pools. Any other
-    * outcome under a forecast behind the parent is the forecast's, whatever the rules made of a
-    * state they had to take back.
+    * outcome under a forecast behind the parent is the forecast's, whatever the rules, or a
+    * verifier that throws, made of a state they had to take back.
     */
   private def ledgerFault[E <: EraTag, A](
       anchor: LedgerAnchor.Shelley[E],
@@ -130,7 +132,7 @@ private[engine] object Extension:
       parent: Era,
       h: Header.Shelley
   )(
-      outcome: Either[NoVerdict, Either[HeaderRefusal, A]]
+      result: => Either[NoVerdict, Either[HeaderRefusal, A]]
   ): Either[NoVerdict, Either[HeaderRefusal, A]] =
     import HeaderRefusal as R
     import WideQuantity as Q
@@ -138,6 +140,7 @@ private[engine] object Extension:
     val geometry = rules.geometry
     val epoch = geometry.epochOf(h.slot)
     val ledgerEpoch = ledger.epoch.toBigInt
+    val outcome = caught(result)
     def orFault(fault: Option[AnchorError]): Either[NoVerdict, Either[HeaderRefusal, A]] =
       fault.map(NoVerdict.Anchor(_)).fold(outcome)(Left(_))
     def behind: Option[AnchorError] =

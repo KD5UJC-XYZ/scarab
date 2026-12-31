@@ -163,7 +163,13 @@ class NoVerdictSuite extends FunSuite:
   private val last = BigInt(2).pow(64) - 1
 
   /** A candidate at `slot` of a chain with this geometry, and its next header at `next`. */
-  private def late(geometry: EpochGeometry, slot: BigInt, next: BigInt, number: BigInt = 1) =
+  private def late(
+      geometry: EpochGeometry,
+      slot: BigInt,
+      next: BigInt,
+      number: BigInt = 1,
+      named: Option[BigInt] = None
+  ) =
     val far = Net(ShelleyBasedEra.SConway, geometry)
     val block = BlockRef(slot, bytes(8, 32), number)
     val state = Checkpoint.origin(far.context, genesisHash) match
@@ -179,7 +185,10 @@ class NoVerdictSuite extends FunSuite:
     val fields = far.fields(chain, next)
     chain.extend(
       far.anchor(Some(block)),
-      one.signed(far.era, if number == last then fields.copy(blockNo = 0) else fields)
+      one.signed(
+        far.era,
+        fields.copy(blockNo = named.getOrElse(if number == last then 0 else number + 1))
+      )
     )
 
   test("what the reference computes in 64 bits, where it does not fit") {
@@ -208,6 +217,11 @@ class NoVerdictSuite extends FunSuite:
     assertEquals(
       noVerdict(late(near, 100, 101, number = last)),
       NoVerdict.OutOfRange(WideQuantity.NextBlockNumber, last + 1)
+    )
+    // and a wrong number is refused before the slot's successor is needed
+    assertEquals(
+      refusal(late(near, last, last - 1, named = Some(7))),
+      HeaderRefusal.BlockNumber(7, 2)
     )
     // well inside, the same chain goes on
     valid(late(near, last - 1000, last - 999))

@@ -169,7 +169,7 @@ enum ScalusDbImportError:
     */
   case InvalidBlockBody(slot: BigInt, cause: BlockTransportError)
 
-  /** A block does not follow the previous block's slot ordering rule (only a non-boundary block may
+  /** A block does not follow the previous block's slot ordering rule (only a Byron main block may
     * share its preceding Byron boundary block's slot).
     */
   case SlotOrderViolation(
@@ -696,7 +696,7 @@ object ScalusDbImport:
   /** Pure chain-link verification matching `NodeHeaderRules` and ouroboros-consensus `82ecba32`
     * (`Byron/Ledger/HeaderValidation.hs:38-52`, `Byron/Ledger/Block.hs:241-246`, and
     * `Ouroboros/Consensus/HeaderValidation.hs:364-384,394-414`): verifies the raw genesis hash and
-    * block 0 at origin, and for subsequent blocks verifies slot ordering (only a non-boundary block
+    * block 0 at origin, and for subsequent blocks verifies slot ordering (only a Byron main block
     * may share its preceding Byron boundary block's slot), `Header.predecessor` linkage (so a
     * genesis-tagged boundary header cannot link to a preceding block), and block number continuity.
     */
@@ -707,7 +707,8 @@ object ScalusDbImport:
       prevHash: Option[Bytes],
       predecessor: Option[Bytes],
       blockNo: BigInt,
-      boundary: Boolean
+      boundary: Boolean,
+      byronMain: Boolean
   ): Either[ScalusDbImportError, Unit] =
     def show(h: Option[Bytes]): String = h.fold("no predecessor")(_.hex)
     previous match
@@ -718,7 +719,7 @@ object ScalusDbImport:
           Left(ScalusDbImportError.BlockNumberJump(slot, BigInt(0), blockNo))
         else Right(())
       case Some(p) =>
-        val slotOrdered = slot > p.slot || (slot == p.slot && p.boundary && !boundary)
+        val slotOrdered = slot > p.slot || (slot == p.slot && p.boundary && byronMain)
         val expectedNumber = if boundary && !p.boundary then p.blockNo else p.blockNo + 1
         if !slotOrdered then
           Left(ScalusDbImportError.SlotOrderViolation(slot, p.slot, p.boundary, boundary))
@@ -1716,7 +1717,8 @@ object ScalusDbImport:
                                 h.prevHash,
                                 h.predecessor,
                                 h.blockNo,
-                                h.isBoundary
+                                h.isBoundary,
+                                h.isByronMain
                               ).fold(
                                 fail[State],
                                 _ => beyond.set(true).as(st.copy(phase = Phase.Stopped(Some(t))))
@@ -1731,7 +1733,8 @@ object ScalusDbImport:
                                 h.prevHash,
                                 h.predecessor,
                                 h.blockNo,
-                                h.isBoundary
+                                h.isBoundary,
+                                h.isByronMain
                               ).fold(
                                 fail[State],
                                 _ => beyond.set(true).as(st.copy(phase = Phase.Stopped(None)))
@@ -1750,7 +1753,8 @@ object ScalusDbImport:
                                 h.prevHash,
                                 h.predecessor,
                                 h.blockNo,
-                                h.isBoundary
+                                h.isBoundary,
+                                h.isByronMain
                               ).fold(
                                 fail[State],
                                 _ =>
@@ -1811,7 +1815,8 @@ object ScalusDbImport:
                                   h.prevHash,
                                   h.predecessor,
                                   h.blockNo,
-                                  h.isBoundary
+                                  h.isBoundary,
+                                  h.isByronMain
                                 ).fold(fail[Unit], _ => F.unit)
                               for
                                 _ <- link
