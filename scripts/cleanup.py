@@ -354,9 +354,9 @@ def github_repo() -> str | None:
 
 
 def merged_pull_request(repo: str, head: str, branch: str) -> bool | None:
-    """Whether a pull request from `branch` with exactly this head commit was merged into `main` or `dev` of `repo`; None
-    when GitHub cannot say. Tying it to the branch keeps a new worktree made from a merged head (on a branch of
-    its own) from counting as that pull request's."""
+    """Whether a pull request from `branch` with exactly this head commit was merged into `main` or `dev` of `repo`, and
+    that branch still holds the merge, as `dev` may be aligned anew; None when GitHub cannot say. Tying it to the branch
+    keeps a new worktree made from a merged head (on a branch of its own) from counting as that pull request's."""
     result = subprocess.run(["gh", "api", f"repos/{repo}/commits/{head}/pulls"], capture_output=True, text=True)
     if result.returncode != 0:
         return False if "No commit found" in result.stdout + result.stderr else None
@@ -364,11 +364,24 @@ def merged_pull_request(repo: str, head: str, branch: str) -> bool | None:
         pulls = json.loads(result.stdout)
     except ValueError:
         return None
-    return any(pull.get("merged_at") and pull.get("head", {}).get("sha") == head
-               and pull.get("head", {}).get("ref") == branch
-               and pull.get("base", {}).get("ref") in TARGETS
-               and (pull.get("base", {}).get("repo") or {}).get("full_name", "").lower() == repo.lower()
-               for pull in pulls)
+    held = [still_holds(repo, pull["base"]["ref"], pull.get("merge_commit_sha")) for pull in pulls
+            if pull.get("merged_at") and pull.get("head", {}).get("sha") == head
+            and pull.get("head", {}).get("ref") == branch
+            and pull.get("base", {}).get("ref") in TARGETS
+            and (pull.get("base", {}).get("repo") or {}).get("full_name", "").lower() == repo.lower()]
+    return True if True in held else None if None in held else False
+
+
+def still_holds(repo: str, target: str, merge: str | None) -> bool | None:
+    """Whether the branch `target`, as GitHub has it now, contains the commit `merge`; None when GitHub cannot say."""
+    if not merge:
+        return None
+    result = subprocess.run(["gh", "api", f"repos/{repo}/compare/{merge}...{target}?per_page=1", "--jq", ".status"],
+                            capture_output=True, text=True)
+    status = result.stdout.strip()
+    if result.returncode != 0 or status not in ("ahead", "identical", "behind", "diverged"):
+        return None
+    return status in ("ahead", "identical")
 
 
 PULL_REQUEST, IN_MAIN, UNMERGED = "pull request", "in main", "unmerged"

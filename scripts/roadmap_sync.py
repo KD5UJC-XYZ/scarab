@@ -5,6 +5,7 @@
     python3 scripts/roadmap_sync.py merge --app-slug scarab-sync            merge if every condition holds
     python3 scripts/roadmap_sync.py merge --app-slug scarab-sync --dry-run  say what it would do
     python3 scripts/roadmap_sync.py environment                             whether the sync job may start
+    python3 scripts/roadmap_sync.py commit --files DIR --base SHA --target dev   commit the rendered files on SHA
 
 The sync App's private key is a secret of the `roadmap-sync` environment only, which only `main` may deploy from, so a
 workflow started from any other branch cannot read it. Naming an environment that does not exist creates it without
@@ -17,11 +18,16 @@ pull request from `bot/roadmap-sync` when all of these hold, and otherwise leave
   - its author is the sync App (`app/<slug>`, `<slug>[bot]`);
   - it targets `--target`, the branch where work lands: `main`, and `dev` after the cutover;
   - it changes `docs/data/issue-states.json`, `docs/roadmap.md` or both, and no other file;
-  - every check on its head commit has completed and passed (or was skipped), and there is at least one;
+  - every check on its head commit has completed and passed (or was skipped), and each check that a pull request needs
+    (`CHECKS` of `promotion_rules.py`) is there and passed, as the App's exception lets GitHub merge without them;
   - GitHub reports it mergeable.
 
 GitHub computes `mergeable` lazily: the first read after main moves is often `UNKNOWN`, so the pull request is read
 again, a few seconds apart, until GitHub has an answer or the attempts run out.
+
+`commit` runs beside the App's key and takes the two files from a job that ran the target's own renderer: it accepts
+exactly those two regular files, of a sane size, the snapshot being JSON, and commits them on the commit they were
+rendered from, which must be the target's.
 
 The merge is a squash pinned to the head commit it checked (`--match-head-commit`), so a push in between cannot ride
 along. The repository's auto-merge setting is not used: no other pull request can be merged this way. `--admin` lets
@@ -33,11 +39,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from promotion_rules import CHECKS  # noqa: E402
 
 REPOSITORY = "KD5UJC-XYZ/scarab"
 BRANCH = "bot/roadmap-sync"
@@ -45,6 +56,8 @@ ENVIRONMENT = "roadmap-sync"
 SELECTED_BRANCHES = {"protected_branches": False, "custom_branch_policies": True}
 SYNC_FILES = frozenset({"docs/data/issue-states.json", "docs/roadmap.md"})
 PASSED = frozenset({"SUCCESS", "SKIPPED", "NEUTRAL"})
+MAX_FILE_BYTES = 8 * 1024 * 1024
+COMMITTER = ("-c", "user.name=scarab-sync[bot]", "-c", "user.email=scarab-sync[bot]@users.noreply.github.com")
 MERGEABLE_ATTEMPTS = 6
 MERGEABLE_WAIT_SECONDS = 10.0
 
@@ -64,7 +77,7 @@ def verdict(pr: dict, slug: str, target: str) -> Verdict:
     if pr.get("headRefName") != BRANCH:
         return Verdict(False, f"not the {BRANCH} branch")
     if pr.get("baseRefName") != target:
-        return Verdict(False, f"targets {pr.get('baseRefName')}, not {target}: close it, and the next run opens another")
+        return Verdict(False, f"targets {pr.get('baseRefName')}, not {target}: the next refresh points it there")
     if login not in (f"app/{slug}", f"{slug}[bot]"):
         return Verdict(False, f"author {login!r} is not the sync App")
     files = {f["path"] for f in pr.get("files") or []}
@@ -80,6 +93,10 @@ def verdict(pr: dict, slug: str, target: str) -> Verdict:
         state = (check.get("conclusion") or check.get("state") or "").upper()
         if state not in PASSED:
             return Verdict(False, f"check {name!r} is {state or 'without a conclusion'}")
+    # a workflow's job: a commit status of the same name, which anything may set, does not count
+    passed = {check.get("name") for check in checks if check.get("workflowName") and check.get("conclusion") == "SUCCESS"}
+    if missing := [name for name in CHECKS if name not in passed]:
+        return Verdict(False, "required checks have not passed: " + ", ".join(missing))
     if pr.get("mergeable") != "MERGEABLE":
         return Verdict(False, f"GitHub reports it {pr.get('mergeable')}")
     return Verdict(True, "the sync App's snapshot and render only, every check passed")
@@ -145,6 +162,38 @@ def merge(slug: str, target: str, dry_run: bool, run: Run = gh, sleep: Sleep = t
     return f"roadmap sync: merged #{number}: {decided.reason}"
 
 
+def commit(files: Path, base: str, target: str, root: Path) -> str:
+    """Commit the rendered files on `base`, a commit of `origin/<target>`; the new commit, which HEAD is then at."""
+    def git(*args: str) -> str:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            raise RuntimeError(f"git {args[0]}: {done.stderr.strip()}")
+        return done.stdout.strip()
+    found = {str(path.relative_to(files)) for path in files.rglob("*") if path.is_symlink() or not path.is_dir()}
+    if found != SYNC_FILES:
+        raise RuntimeError(f"the rendered files are {sorted(found)}, not {sorted(SYNC_FILES)}")
+    contents = {}
+    for name in sorted(SYNC_FILES):
+        path = files / name
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
+            raise RuntimeError(f"{name} is not a regular file of at most {MAX_FILE_BYTES} bytes")
+        contents[name] = path.read_bytes()
+    try:
+        json.loads(contents["docs/data/issue-states.json"])
+        contents["docs/roadmap.md"].decode("utf-8")
+    except ValueError as error:
+        raise RuntimeError(f"a rendered file is malformed: {error}") from error
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        raise RuntimeError("the base is not a full commit")
+    git("merge-base", "--is-ancestor", base, f"refs/remotes/origin/{target}")
+    git("checkout", "--quiet", "--detach", base)
+    for name, content in contents.items():
+        (root / name).write_bytes(content)
+    git("add", "--", *contents)
+    git(*COMMITTER, "commit", "--quiet", "-m", "docs(roadmap): refresh the issue-state snapshot (#400)")
+    return git("rev-parse", "HEAD")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -153,10 +202,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     merging.add_argument("--target", choices=("main", "dev"), default="main", help="the branch where work lands")
     merging.add_argument("--dry-run", action="store_true")
     commands.add_parser("environment", help="whether the sync job may start; writes ok=true|false to $GITHUB_OUTPUT")
+    committing = commands.add_parser("commit", help="commit the two rendered files on the commit they are of")
+    committing.add_argument("--files", type=Path, required=True)
+    committing.add_argument("--base", required=True)
+    committing.add_argument("--target", choices=("main", "dev"), required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "merge":
             print(merge(args.app_slug, args.target, args.dry_run))
+        elif args.command == "commit":
+            print(f"roadmap sync: {commit(args.files, args.base, args.target, Path.cwd())}")
         else:
             decided = environment()
             print(f"roadmap sync: {decided.reason}")

@@ -3,17 +3,14 @@
 the base is the newest commit the change shares with either. That holds before the cutover too, when `dev` has nothing
 that `main` lacks, and right after a promotion; nothing here depends on which branch is in use.
 
-`codex_review.py` holds the same rule itself, as it runs as a single file.
-
-    python3 scripts/change_base.py --is-promotion      in CI: exit 0 for a promotion, 1 for anything else"""
+`codex_review.py` holds the same rule itself, as it runs as a single file."""
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+import json
 from pathlib import Path
-import os
 import subprocess
-import sys
 
 BRANCHES = ("origin/main", "origin/dev")
 
@@ -46,7 +43,8 @@ def is_promotion(environment: Mapping[str, str]) -> bool:
 
 def base(root: Path, environment: Mapping[str, str]) -> str | NoBase:
     """The commit a guard compares the change with. In CI, on a pull request and in the merge queue, it is the first
-    parent of the commit checked out, which must be there. A promotion has none."""
+    parent of the commit checked out, which must be there. On a push it is where the branch stood before, if the checkout
+    reaches it: `origin/main` is the pushed commit already. A promotion has none."""
     if environment.get("GITHUB_ACTIONS") == "true":
         if is_promotion(environment):
             return NoBase("a promotion: each change was compared with its base when it entered dev")
@@ -54,6 +52,11 @@ def base(root: Path, environment: Mapping[str, str]) -> str | NoBase:
             parent = git(root, "rev-parse", "--verify", "--quiet", "HEAD^1")
             return parent.stdout.strip() if parent.returncode == 0 else NoBase(
                 "the pull request's target is not in this checkout: check it out two commits deep", missing=True)
+        if environment.get("GITHUB_EVENT_NAME") == "push":
+            before = json.loads(Path(environment["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")).get("before", "")
+            known = git(root, "rev-parse", "--verify", "--quiet", f"{before}^{{commit}}")
+            return known.stdout.strip() if known.returncode == 0 else NoBase(
+                "a push from a commit this checkout does not reach: each change was compared on its pull request")
     return merge_base(root) or NoBase("no history of origin/main here")
 
 
@@ -62,9 +65,3 @@ def merge_base(root: Path) -> str | None:
     branches = present(root)
     found = git(root, "merge-base", "HEAD", *branches) if branches else None
     return found.stdout.strip() if found and found.returncode == 0 else None
-
-
-if __name__ == "__main__":
-    if sys.argv[1:] != ["--is-promotion"]:
-        sys.exit(__doc__)
-    sys.exit(0 if is_promotion(os.environ) else 1)

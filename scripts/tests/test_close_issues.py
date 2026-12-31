@@ -19,25 +19,32 @@ def pull(number, sha, body, base="dev", merged="2026-12-31T00:00:00Z"):
 
 
 class Api:
-    def __init__(self, pulls, closed=(), total=None):
+    def __init__(self, pulls, closed=(), total=None, messages=None):
         self.pulls, self.closed, self.total, self.did = pulls, set(closed), total, []
+        self.messages, self.comments = messages or {}, {}
 
     def __call__(self, *args):
         if args[0] == "-X":
             self.did.append((args[1], args[2].removeprefix(f"repos/{REPO}/issues/")))
             if args[1] == "PATCH":
                 self.closed.add(int(args[2].rsplit("/", 1)[1]))
+            else:
+                self.comments.setdefault(int(args[2].split("/issues/")[1].split("/")[0]), []).append(
+                    {"body": args[4].removeprefix("body=")})
             return "{}"
         path, = args
         if "/compare/" in path:
             page = int(path.rsplit("page=", 1)[1])
-            commits = [{"sha": sha} for sha in self.pulls][page - 1:page]
+            commits = [{"sha": sha, "commit": {"message": self.messages.get(sha, "")}} for sha in self.pulls][page - 1:page]
             return json.dumps({"total_commits": self.total or len(self.pulls), "commits": commits})
         if "/commits/" in path:
             return json.dumps(self.pulls[path.split("/commits/")[1].split("/")[0]])
+        if "/comments?" in path:
+            number, page = int(path.split("/issues/")[1].split("/")[0]), int(path.rsplit("page=", 1)[1])
+            return json.dumps(self.comments.get(number, []) if page == 1 else [])
         number = int(path.rsplit("/", 1)[1])
-        if number == 404:
-            raise PolicyError("not found")
+        if number in (404, 500):
+            raise PolicyError(f"gh: no answer (HTTP {number})")
         issue = {"state": "closed" if number in self.closed else "open"}
         return json.dumps(issue | ({"pull_request": {}} if number == 77 else {}))
 
@@ -54,10 +61,15 @@ class NamedTest(unittest.TestCase):
 
     def test_code_and_comments_are_not_read(self):
         for body in ("`closes #5`", "``a ` closes #5``", "```\ncloses #5\n```", "~~~\r\ncloses #5\r\n~~~",
+                     "  ~~~\ncloses #5\n  ~~~", "- a\n\n  ```\n  closes #5\n  ```", "    closes #5\n", "\tcloses #5\n",
                      "<!-- closes #5 -->", "<!-- closes #5"):
             with self.subTest(body):
                 self.assertEqual(close_issues.named(body + "\n\ncloses #6" * (body[-1] != "5"), REPO),
                                  [6] if body[-1] != "5" else [])
+
+
+    def test_a_nested_list_item_is_read(self):
+        self.assertEqual(close_issues.named("- a\n    - closes #5\n    1. fixes #6", REPO), [5, 6])
 
 
 class CloseTest(unittest.TestCase):
@@ -78,6 +90,25 @@ class CloseTest(unittest.TestCase):
                 self.assertEqual((self.close(api), api.did), ([], []))
         self.assertEqual(self.close(Api({ONE: [pull(1, ONE, "closes #5")]}, closed=[5])), [])
 
+    def test_the_squashed_commit_s_own_message_is_read(self):
+        api = Api({ONE: [pull(1, ONE, "closes #5")]}, messages={ONE: "fix: x (#1)\n\nFixes #6, closes #5"})
+        self.assertEqual(self.close(api), [5, 6])
+        self.assertIn(f"commit {ONE}", api.comments[6][0]["body"])
+
+    def test_a_repeated_run_leaves_an_issue_opened_again_alone(self):
+        api = Api({ONE: [pull(1, ONE, "closes #5")]})
+        self.assertEqual(self.close(api), [5])
+        api.closed.clear()
+        self.assertEqual(self.close(api), [])
+        api.pulls = {TWO: [pull(2, TWO, "closes #5")]}
+        self.assertEqual(self.close(api), [5], "a later merge closes it again")
+
+    def test_a_failed_read_fails_the_run_after_the_rest(self):
+        api = Api({ONE: [pull(1, ONE, "closes #500, closes #6")]})
+        with self.assertRaisesRegex(PolicyError, "#500, named by #1"):
+            self.close(api)
+        self.assertEqual(api.closed, {6})
+
     def test_a_dry_run_writes_nothing_and_a_short_answer_fails(self):
         api = Api({ONE: [pull(1, ONE, "closes #5")]})
         self.assertEqual((self.close(api, dry_run=True), api.did), ([5], []))
@@ -89,6 +120,7 @@ class CloseTest(unittest.TestCase):
                                               "close-issues.yml").read_text(encoding="utf-8"))
         self.assertEqual(workflow["on"], {"push": {"branches": [close_issues.BRANCH]}})
         self.assertEqual(workflow["permissions"]["issues"], "write")
+        self.assertIn("vars.SCARAB_PROMOTION_POLICY == 'dev-only-main' && ", workflow["jobs"]["close"]["if"])
 
 
 if __name__ == "__main__":

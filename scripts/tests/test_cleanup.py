@@ -80,13 +80,17 @@ class WorktreeTest(unittest.TestCase):
 
 
 class MergedPullRequestTest(unittest.TestCase):
-    def answer(self, pulls):
-        reply = mock.Mock(returncode=0, stdout=json.dumps(pulls), stderr="")
-        with mock.patch.object(cleanup.subprocess, "run", return_value=reply):
+    def answer(self, pulls, status="ahead"):
+        def run(args, **_):
+            compares = "/compare/" in args[2]
+            self.assertTrue(not compares or args[2] == "repos/Org/repo/compare/def...main?per_page=1")
+            return mock.Mock(returncode=0 if status else 1, stdout=status or "", stderr="") if compares else mock.Mock(
+                returncode=0, stdout=json.dumps(pulls), stderr="")
+        with mock.patch.object(cleanup.subprocess, "run", side_effect=run):
             return cleanup.merged_pull_request("Org/repo", "abc", "claude/42-x")
 
     def pull(self, **changes):
-        base = {"merged_at": "2026-11-01T00:00:00Z", "head": {"sha": "abc", "ref": "claude/42-x"},
+        base = {"merged_at": "2026-11-01T00:00:00Z", "merge_commit_sha": "def", "head": {"sha": "abc", "ref": "claude/42-x"},
                 "base": {"ref": "main", "repo": {"full_name": "org/repo"}}}
         return {**base, **changes}
 
@@ -98,6 +102,13 @@ class MergedPullRequestTest(unittest.TestCase):
         self.assertFalse(self.answer([self.pull(head={"sha": "abc", "ref": "claude/43-follow-up"})]))
         self.assertFalse(self.answer([self.pull(base={"ref": "integration", "repo": {"full_name": "org/repo"}})]))
         self.assertFalse(self.answer([self.pull(base={"ref": "main", "repo": {"full_name": "fork/repo"}})]))
+
+    def test_a_merge_its_branch_no_longer_holds_does_not_count(self):
+        self.assertTrue(self.answer([self.pull()], "identical"))
+        for status in ("diverged", "behind"):
+            self.assertIs(self.answer([self.pull()], status), False)
+        self.assertIsNone(self.answer([self.pull()], None), "GitHub did not say")
+        self.assertIsNone(self.answer([self.pull(merge_commit_sha=None)]))
 
     def test_an_unpushed_commit_is_unmerged_and_any_other_failure_is_unknown(self):
         missing = mock.Mock(returncode=1, stdout='{"message":"No commit found for SHA: abc"}', stderr="")

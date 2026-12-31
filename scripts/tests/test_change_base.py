@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """A change's base is where it left main or dev, whichever is newer: before the cutover, after it and right after a
 promotion."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -70,7 +71,13 @@ class ChangeBaseTest(unittest.TestCase):
             self.assertEqual(change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": event}), main)
             promotion = change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": event, "GITHUB_BASE_REF": "main"})
             self.assertEqual((type(promotion), promotion.missing), (change_base.NoBase, False))
-        self.assertEqual(change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": "push"}), merged)
+        event = self.root / "event.json"
+        push = ci | {"GITHUB_BASE_REF": "", "GITHUB_REF_NAME": "main", "SCARAB_PROMOTION_POLICY": "", "GITHUB_EVENT_NAME": "push",
+                     "GITHUB_EVENT_PATH": str(event)}
+        event.write_text(json.dumps({"before": self.first}))
+        self.assertEqual(change_base.base(self.root, push), self.first, "not origin/main, which is the pushed commit")
+        event.write_text(json.dumps({"before": "0" * 40}))
+        self.assertIsInstance(change_base.base(self.root, push), change_base.NoBase)
         self.git("reset", "-q", "--soft", self.first)
         self.assertTrue(change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": "merge_group"}).missing)
 
