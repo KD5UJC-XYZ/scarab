@@ -168,26 +168,20 @@ object Genesis:
     )
 
   /** The Shelley-based eras start at epoch `firstShelleyEpoch` (before it, the Byron epochs apply),
-    * or, with none given, at an epoch the Byron ledger's update state decides.
+    * or, with none given, at an epoch the Byron ledger's update state decides. Byron's epoch and
+    * slot lengths are its genesis's whichever era the chain starts in: a peer can send a Byron
+    * header to a chain that starts in Shelley, and the decoder takes its slot from them
+    * (`byronEpochSlots`, ouroboros-consensus 82ecba32 `Byron/Ledger/Config.hs:65-66`).
     */
   def withByronPrefix(
       genesis: ShelleyGenesis,
-      byron: Option[ByronGenesis],
+      byron: ByronGenesis,
       firstShelleyEpoch: Option[BigInt]
-  ): Either[ConfigError, ShelleyGenesis] =
-    if firstShelleyEpoch.contains(BigInt(0)) then Right(genesis)
-    else
-      byron
-        .toRight(ConfigError(ConfigProblem.ByronGenesisRequired))
-        .map(b =>
-          genesis.copy(geometry =
-            genesis.geometry.copy(byron =
-              firstShelleyEpoch.fold(ByronSpan.derived(b.epochSlots, b.slotLengthMillis))(e =>
-                ByronSpan(e, b.epochSlots, b.slotLengthMillis)
-              )
-            )
-          )
-        )
+  ): ShelleyGenesis =
+    val span = firstShelleyEpoch.fold(
+      ByronSpan.derived(byron.epochSlots, byron.slotLengthMillis)
+    )(ByronSpan(_, byron.epochSlots, byron.slotLengthMillis))
+    genesis.copy(geometry = genesis.geometry.copy(byron = span))
 
   /** The reference node's clock starts at the Byron genesis' `startTime` (whole seconds), which on
     * a network started with `cardano-testnet` or by hand need not equal the Shelley genesis'

@@ -35,7 +35,6 @@ enum ConfigProblem:
     * `docs/compatibility/native-genesis-start.md`).
     */
   case SlotMillisecondsOutOfRange(value: json.Scientific)
-  case ByronGenesisRequired
   case IntegerText(context: String, value: String)
   case Base64(context: String, value: String, cause: Throwable)
   case Base58Address(value: String)

@@ -8,7 +8,8 @@ import xyz.kd5ujc.scarab.ledger.state.{NonZero, PositiveUnitInterval, Word64}
 
 /** The Byron prefix of the era history: `epochs` Byron epochs of `epochSlots` slots, each slot
   * `slotLengthMillis` long, before the Shelley-based eras begin. A chain that starts in Shelley
-  * (Preview) has no Byron prefix. On a public network the number of Byron epochs is not configured:
+  * (Preview) has none of those epochs; the lengths are the Byron genesis's all the same, for the
+  * Byron header a peer may send. On a public network the number of Byron epochs is not configured:
   * the Byron ledger's update state decides it, so until the chain has entered Shelley the span is
   * `derived` (open-ended: every slot is a Byron slot) and `resolved` replaces it.
   */
@@ -21,6 +22,7 @@ final case class ByronSpan(
   def slots: BigInt = epochs * epochSlots
 
 object ByronSpan:
+  /** No Byron epoch and no Byron genesis to take the lengths from; a node's setup has one. */
   val Absent: ByronSpan = ByronSpan(0, 1, 1)
 
   /** Placeholder epoch count of a span whose end is not yet known. */
