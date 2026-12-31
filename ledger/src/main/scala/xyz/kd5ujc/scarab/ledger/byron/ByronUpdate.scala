@@ -41,7 +41,7 @@ final case class UpdatePayload(
 object UpdatePayload:
   val empty: UpdatePayload = UpdatePayload(Bytes.empty, None, Vector.empty)
 
-  private def proposal(n: Node): Either[LedgerDecodeError, ByronProposal] =
+  private[byron] def proposal(n: Node): Either[LedgerDecodeError, ByronProposal] =
     CborRead.arrayN(n, 7, DecodeField.UpdateProposal).flatMap { xs =>
       for
         version <- ByronVersion.decode(xs(0)).leftMap(LedgerDecodeError.Version(_))
@@ -73,7 +73,7 @@ object UpdatePayload:
 
   // `Update/Vote.hs:199-209`, cardano-ledger f649f975: the voter's `VerificationKey` with
   // `decodeBytesCanonical`, the proposal id and the `Signature` with plain `decodeBytes`
-  private def vote(n: Node): Either[LedgerDecodeError, ByronVote] =
+  private[byron] def vote(n: Node): Either[LedgerDecodeError, ByronVote] =
     CborRead.arrayN(n, 4, DecodeField.UpdateVote).flatMap { xs =>
       (
         ByronTransport.verificationKey(xs(0), DecodeField.Voter),
@@ -302,9 +302,8 @@ object ByronUpdate:
         (),
         UpdateError.MaxTxSizeTooLarge(proposed.maxBlockSize, proposed.maxTxSize)
       )
-      diff = proposed.scriptVersion - adopted.scriptVersion
       _ <- Either.cond(
-        diff >= 0 && diff <= 1,
+        ByronWords.scriptVersionDiff(proposed.scriptVersion, adopted.scriptVersion) <= 1,
         (),
         UpdateError.InvalidScriptVersion(adopted.scriptVersion, proposed.scriptVersion)
       )
@@ -328,7 +327,7 @@ object ByronUpdate:
   ): Either[UpdateError, Map[Bytes, SoftwareProposal]] =
     val follows = appVersion(st, p.softwareName) match
       case None    => p.softwareNumber == 0 || p.softwareNumber == 1
-      case Some(a) => p.softwareNumber == a.number + 1
+      case Some(a) => p.softwareNumber == ByronWords.nextSoftwareVersion(a.number)
     // `registerSoftwareUpdate` (`Validation/Registration.hs:553-585`, cardano-ledger f649f975), in
     // its order: each system tag of the metadata in key order (`M.keys`, ascending `Text`, so by
     // UTF-8 bytes), no registered proposal of the application, the application name, the version
@@ -359,7 +358,10 @@ object ByronUpdate:
 
   // ---------------------------------------------------------------- votes
 
-  private def registerVote(
+  /** `registerVote` (`Update/Validation/Voting.hs`), which the mempool runs on a submitted vote.
+    * [[registerVotes]], a block's, goes on to the software of confirmed proposals.
+    */
+  def registerVote(
       env: Env,
       st: UpdateState,
       v: ByronVote
@@ -432,7 +434,9 @@ object ByronUpdate:
     val matching = st.registeredProtocol.filter(_._2.version == version).toList
     val endorsements =
       env.delegatorOf(endorser).fold(st.endorsements)(g => st.endorsements + ((version, g)))
-    def stable(id: Bytes) = st.confirmed.get(id).exists(s => s + 2 * env.k <= env.slot)
+    def stable(id: Bytes) = st.confirmed
+      .get(id)
+      .exists(s => ByronWords.addSlotCount(ByronWords.slotSecurityParam(env.k), s) <= env.slot)
     val afterEndorsement: Either[UpdateError, UpdateState] = matching match
       case Nil => Right(st)
       case (id, proposal) :: Nil =>
@@ -452,7 +456,9 @@ object ByronUpdate:
       case _ => Left(UpdateError.MultipleProposalsForProtocolVersion(version))
     afterEndorsement.map { after =>
       val ttl = st.adoptedParams.updateProposalTtl
-      val keep = after.registrationSlot.filter((_, s) => env.slot <= s + ttl).keySet ++
+      val keep = after.registrationSlot
+        .filter((_, s) => env.slot <= ByronWords.addSlotCount(ttl, s))
+        .keySet ++
         after.confirmed.keySet
       val protocol = after.registeredProtocol.view.filterKeys(keep.contains).toMap
       val versions = protocol.values.map(_.version).toSet
@@ -486,7 +492,9 @@ object ByronUpdate:
     */
   def registerEpoch(st: UpdateState, k: BigInt, epochSlots: BigInt, epoch: BigInt): UpdateState =
     val firstSlot = epoch * epochSlots
-    st.candidates.find(c => c.slot + 4 * k <= firstSlot) match
+    st.candidates.find(c =>
+      ByronWords.addSlotCount(ByronWords.updateStabilityParam(k), c.slot) <= firstSlot
+    ) match
       case Some(c) if c.version != st.adoptedVersion =>
         st.copy(
           adoptedVersion = c.version,

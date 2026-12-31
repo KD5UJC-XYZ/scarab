@@ -1,0 +1,137 @@
+{
+ "entries": {
+  "def ledger.byron.ByronWords.addSlotCount": {
+   "class": "Mirror",
+   "digest": "376a84c0d3c66540",
+   "evidence": [
+    "ByronEngineReferenceSuite",
+    "ByronWordsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Slotting/SlotNumber.hs",
+     "lines": [
+      70,
+      73
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "addSlotCount"
+    }
+   ]
+  },
+  "def ledger.byron.ByronWords.nextSlot": {
+   "class": "Mirror",
+   "digest": "db5ececb23ce5fdf",
+   "evidence": [
+    "ByronEngineReferenceSuite",
+    "ByronWordsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Delegation/Validation/Interface.hs",
+     "lines": [
+      201,
+      217
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "pruneScheduledDelegations"
+    }
+   ]
+  },
+  "def ledger.byron.ByronWords.nextSoftwareVersion": {
+   "class": "Mirror",
+   "digest": "e41b9e6ad4eb720f",
+   "evidence": [
+    "ByronEngineReferenceSuite",
+    "ByronWordsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Validation/Registration.hs",
+     "lines": [
+      591,
+      597
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "svCanFollow"
+    }
+   ]
+  },
+  "def ledger.byron.ByronWords.scriptVersionDiff": {
+   "class": "Mirror",
+   "digest": "c965679027a10539",
+   "evidence": [
+    "ByronEngineReferenceSuite",
+    "ByronWordsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Validation/Registration.hs",
+     "lines": [
+      526,
+      542
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "canUpdate"
+    }
+   ]
+  },
+  "def ledger.byron.ByronWords.slotSecurityParam": {
+   "class": "Mirror",
+   "digest": "10f136c9f6cc2931",
+   "evidence": [
+    "ByronWordsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/ProtocolConstants.hs",
+     "lines": [
+      18,
+      19
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "kSlotSecurityParam"
+    }
+   ]
+  },
+  "def ledger.byron.ByronWords.updateStabilityParam": {
+   "class": "Mirror",
+   "digest": "b46c6626f5891a03",
+   "evidence": [
+    "ByronWordsSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/ProtocolConstants.hs",
+     "lines": [
+      33,
+      34
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "kUpdateStabilityParam"
+    }
+   ]
+  }
+ },
+ "glue": [
+  {
+   "definitions": [
+    "object ledger.byron.ByronWords"
+   ],
+   "reason": "the namespace of Byron's sums on machine words"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronWords.scala"
+}

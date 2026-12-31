@@ -173,7 +173,7 @@ object DelegationRules:
       cert: ByronCert
   ): Either[DelegationError | ProviderDefect, DelegationState] =
     val delegator = cert.issuerHash
-    val activation = env.currentSlot + 2 * env.k
+    val activation = ByronWords.addSlotCount(ByronWords.slotSecurityParam(env.k), env.currentSlot)
     for
       _ <- Either.cond(
         env.allowedDelegators.contains(delegator),
@@ -218,7 +218,7 @@ object DelegationRules:
   def tick(st: DelegationState, epoch: BigInt, slot: BigInt): DelegationState =
     val active = activate(st, slot)
     active.copy(
-      scheduled = active.scheduled.filter(_.slot >= slot + 1),
+      scheduled = active.scheduled.filter(_.slot >= ByronWords.nextSlot(slot)),
       keyEpochDelegations = active.keyEpochDelegations.filter(_._1 >= epoch)
     )
 
