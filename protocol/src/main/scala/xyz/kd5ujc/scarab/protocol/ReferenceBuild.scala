@@ -99,12 +99,11 @@ enum ReferenceBuild(
         ReferenceBuild.Egress.W49
       )
 
-  /** The cardano-node 12.0 release line, pinned at its newest release 12.0.1, which upstream publishes
-    * as a pre-release (ADR 0001, amendments of 2026-12-25 and 2026-12-30; #1979). It links the
-    * packages 12.0.0 does: cardano-ledger
-    * 89d02d31f78cb8116866d10683f08e78c8d40e59 (cardano-ledger-binary among its packages; its core,
-    * api, mary and allegra packages are released from the descendant
-    * 48bf9494a983917c3c1a04209b8ba389013136e9) and ouroboros-consensus
+  /** The cardano-node 12.0 release line, pinned at its newest release 12.0.1, which upstream
+    * publishes as a pre-release (ADR 0001, amendments of 2026-12-25 and 2026-12-30; #1979). It
+    * links the packages 12.0.0 does: cardano-ledger 89d02d31f78cb8116866d10683f08e78c8d40e59
+    * (cardano-ledger-binary among its packages; its core, api, mary and allegra packages are
+    * released from the descendant 48bf9494a983917c3c1a04209b8ba389013136e9) and ouroboros-consensus
     * ea09ca5b783e3a71c3d71a131235d0fa053ab900 (6.1.0.0). Its `state` layout is
     * [[StateLayout.Node12]]. It runs every era up to Dijkstra, whose genesis it always reads. An
     * arm that names it beside another build says that the two agree as far as they were compared.
