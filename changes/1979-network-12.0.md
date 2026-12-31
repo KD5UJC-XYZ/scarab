@@ -17,7 +17,8 @@
 - Under the `12.0` build `--config` reads the cardano-config envelope in format 5, as cardano-node 12.0.0 reads it:
   the Dijkstra genesis is required, and `PreparedForging` and the Leios announcement age limits are taken from it.
   `--network` reads each network's published configuration for cardano-node 12.0.1, now built in with its Dijkstra
-  genesis, whose `minPoolMargin` that release corrected from 0.015 to 0. The other builds read the files they did.
+  genesis, whose `minPoolMargin` that release corrected from 0.015 to 0. A database made with the uncorrected file is refused
+  (`NetworkMismatch`), as one made with any other genesis file is: sync a new one. The other builds read the files they did.
 - Under the `12.0` build a node-to-node connection's writer sends what is queued in batches; `EgressPollInterval` sets
   how long it waits once the queue is empty, at most 200 ms and none by default. The writers of the local socket batch
   too and never wait.
