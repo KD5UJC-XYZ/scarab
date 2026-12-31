@@ -273,17 +273,7 @@ one, the engine's compatibility entry says so.
 - Refusals and missing verdicts are closed types. A new era adds cases, so a caller's exhaustive match stops compiling
   where it has a decision to make. That is wanted, and there is no published release to keep stable.
 
-**Stage 2, Byron.** `validateByron`, `enterShelleyEra` and the entry decision (`NodeRules.entry`, which reads a
-`ByronState`) move from `node` to `consensus`. The forecast is exclusive at the ledger's last slot plus one plus 2k,
-and past a known boundary at the first Shelley slot plus Shelley's window. The context gains the Byron and Shelley
-geneses. One check connects a header to its parent, in Byron's terms too: only a boundary block after a main one
-repeats the number, and only a main block after a boundary one may share its slot; across eras the slot always grows.
-The header is read without the size hint only a network message carries. A main header at Origin that names the
-genesis hash has a parent in the reference: its previous hash is always a block's (`Byron/Ledger/Block.hs:240-246`,
-over `Chain/Block/Block.hs:620-624` of cardano-ledger), and only a boundary block can name the genesis. The
-node's envelope treated it as having none, and let a Shelley header share a boundary block's slot; both were corrected
-before the move. Planned evidence: the whole recorded chain
-of `fixtures/chain-dep`, all 789 blocks from Origin on one selection, and the preprod Byron headers.
+**Stage 2, Byron**, is section 6.1.
 
 **Stage 3, Dijkstra.** `Praos2Headers`' header check moves to `consensus`, beside `Praos2` and `DijkstraCrossing`, which are
 there. Its forecast reads the whole `NewEpochState` (snapshots and committee). In a build that runs Praos2, a Conway anchor
@@ -301,6 +291,89 @@ it.
 `ledger-engine` has the same goal; its stages are in
 [its design](ledger-engine.md#9-the-remaining-eras). The two reach each era together where they can. Following one chain
 with both also needs what neither has yet: applying a block's body, and ticking the ledger between blocks.
+
+### 6.1 Stage 2 in detail
+
+Proposed 2026-12-31. The reference is ouroboros-consensus 82ecba32 and cardano-ledger f649f975, read from source; no
+recorded verdict of the reference stands behind the table of corrections.
+
+**What the reference does.** A header is judged by the forecast of one ledger, and that ledger alone says in which era the
+header has to be (`oneForecast`, `HardFork/Combinator/Ledger.hs:499-524`):
+
+| The Byron ledger | The header's slot | Era of the view | Exclusive bound of the forecast |
+|---|---|---|---|
+| Its end is not known | any | Byron | the ledger's last slot + 1 + 2k (`Byron/Ledger/Ledger.hs:299-320`) |
+| Its end is known | before the first Shelley slot | Byron | the same |
+| Its end is known | from the first Shelley slot on | Shelley | the first Shelley slot + Shelley's stability window (`Cardano/CanHardFork.hs:421-470`) |
+
+Past the bound there is no forecast, and the client waits. Within it the envelope comes first: number, slot, previous
+hash, checkpoint, then the era (`HeaderValidation.hs:364-376`; `HardForkEnvelopeErrWrongEra`,
+`HardFork/Combinator/Ledger.hs:342-351`), then the era's own envelope, which in Byron is the slot of a boundary block
+(`Byron/Ledger/HeaderValidation.hs:54-69`), then the protocol.
+
+The end is known from the configured epoch, or from the ledger once the update to Shelley's version is stable
+(`Byron/ByronHFC.hs`, `byronTransition`). The Shelley view from a Byron ledger is made of the Shelley genesis alone: its
+parameters, its genesis delegations and no pools (`mkInitialShelleyForecast`). The chain-dependent state enters Shelley
+with the genesis nonce and PBFT's last signed slot (`Cardano/CanHardFork.hs:381-419`).
+
+**Corrections in the node first**, each a refusal where the node now waits, or the reverse. The node waits longer or drops
+a peer sooner than the reference; it accepts no header the reference refuses:
+
+| Now | The reference | When it shows |
+|---|---|---|
+| A Byron header past Byron's bound gets no verdict, also where the Byron ledger's end is known and the slot is after it | The bound there is Shelley's; within it the header is refused, for its era at the latest | A Byron header after the first Shelley slot |
+| A Byron header after the end is refused for its era, also past Shelley's bound | No forecast | A Shelley window shorter than 2k Byron slots, as a devnet can have |
+| A Shelley-based header gets no verdict while the end is not known | Within Byron's bound it is refused, for its era at the latest | A peer whose chain enters Shelley earlier than ours can |
+| A Shelley-based header before the known end is refused, whatever its slot | Past Byron's bound there is no forecast | The same, far ahead |
+| A boundary block's slot is checked before the era | The era first | The reason only |
+
+**The view is a function of the ledger.** The node carries the translated Shelley ledger in the header state, from the first
+Shelley header to the first Shelley anchor. The reference carries nothing: a later header of the same fork is judged from
+the same Byron ledger, whose end is still known. So `consensus` makes the view from the anchor each time, and
+`NodeHeaderState.Shelley` loses its `translated` field. The first Shelley epoch stays in the state: a Shelley ledger does not
+say it, and the epochs' slots need it.
+
+**The move.** No behaviour changes after the corrections, and `node` calls the code at its new place:
+
+| From `node` | To `consensus` |
+|---|---|
+| `validateByron`'s bound, envelope, era and PBFT check | A new `ByronHeaderRules`, from a `ByronLedgerState` |
+| `enterShelleyEra`, and the later Shelley headers of a Byron anchor | The same object, over `ShelleyHeaderRules` with a `LedgerForecast[Shelley]` made of `FromByron` |
+| `NodeRules.entry` and its `Entry`, which also serve the block rules | `ShelleyEntry`, from the two things it reads of a `ByronState`: the learned epoch and the ledger |
+
+**Stays in `node`**: `NodeHeaderState` and `NodeHeaderRules`, which choose the rule and read the node's state, and
+`Praos2Headers.fromByron`, the crossing of the Leios and 12.0 builds, until stage 3.
+
+**In the engine**, cases are added and none changes:
+
+- `LedgerAnchor.Byron(tip, ledger)` with a `ByronLedgerState`. Its tip carries the boundary flag.
+- `ChainState.Byron(pbft)`: the reference's chain-dependent state. The tip and its flag are the checkpoint's. PBFT's last
+  signed slot is not after the tip's, and is the tip's own unless the tip is a boundary block.
+- `EncodedHeader` gets a constructor each for a Byron main and a boundary header, since the bytes do not say which they are. The slot needs
+  the Byron epoch's slots, which the context has. The size hint of the wire is not asked for: no rule here reads it.
+- The context takes Byron's configuration and the Shelley genesis's translation context, both or neither. With
+  neither, a chain starts in a Shelley-based era, as now. It refuses a Byron k that is not the rollback limit, and a first
+  Shelley epoch that is configured differently in the two.
+- `Selection.start` takes a Byron tip, and Origin with the PBFT state that has no signer.
+- A Byron header under a Shelley anchor is refused within the anchor's forecast, for its era at the latest, and gets no
+  verdict past it.
+
+A selection holds both eras while the boundary is among its last blocks, so a rollback over it restores the PBFT state. Two
+branches can learn different first Shelley epochs, which is why the epoch is the checkpoint's.
+
+**Evidence.**
+
+| Check | Expected | Evidence of |
+|---|---|---|
+| `fixtures/chain-dep`: all 789 headers from Origin on one selection | All valid, and the state equal to the reference's at the 43 recorded points | the reference, 11.1.3 |
+| The Byron headers of `fixtures/preprod` and `fixtures/eras`, and preprod's first Shelley headers | All valid, with the node's states | the headers: the public network and the reference; the states: a regression check |
+| A Byron ledger anchor before and after its end is known; headers of both eras at each bound of the table and one slot before it | The table's era and bound | the source |
+| Byron main headers signed again with one part wrong: signature, delegate, last signed slot, threshold | The first failure in the reference's order | the source |
+| A rollback from Shelley into Byron, and another branch taken | The same states | the engine |
+| The node's header suites after the move, changed in imports only; its forge and follower suites; an `e2e` devnet from Byron | Pass | the move changes nothing |
+
+**Order**: the corrections; the move; the engine's Byron. Each is a pull request. `ledger-engine`'s Byron session is
+independent of them and follows.
 
 ## 7. What an outside user still lacks
 
