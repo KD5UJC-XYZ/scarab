@@ -90,7 +90,8 @@ jobs:
           args=()
           if [ "$SAME_REPOSITORY" = true ]; then args+=(--same-repo); fi
           "$RUNNER_TEMP/release-python/bin/python" scripts/release_proposal.py --repo "$PWD" --cut "$PROPOSAL_HEAD" \
-            --branch="$PROPOSAL_BRANCH" --base "$PROPOSAL_BASE" "${args[@]}" | tee "$RUNNER_TEMP/verified.json"
+            --branch="$PROPOSAL_BRANCH" --base "$PROPOSAL_BASE" "${args[@]}" > "$RUNNER_TEMP/verified.json"
+          cat "$RUNNER_TEMP/verified.json"
           jq -r '.proposalsVerified[]' "$RUNNER_TEMP/verified.json" |
             xargs --no-run-if-empty node scripts/release-please/recheck.cjs --python "$RUNNER_TEMP/release-python/bin/python"
       - name: Actual release-please lifecycle and Git lease controls

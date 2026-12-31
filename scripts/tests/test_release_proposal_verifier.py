@@ -231,16 +231,28 @@ class PromotionTests(unittest.TestCase):
         def ask():
             return request_release.request(GitHub(), {"enabled": True},
                                            lambda cut: verifier.released(self.repo, cut, main), 'release/alpha', tip)
-        # dev moved on past the proposal: until main has it, nothing is released; then its own commit, not what follows
+        def promote(commit):
+            fx.git('checkout', '-q', '-B', 'main', main)
+            fx.git('merge', '-q', '--no-ff', '-m', 'promote', commit)
+            return fx.git('rev-parse', 'HEAD')
+        # dev moved on past the proposal: only a promotion of the proposal's own commit makes it a release
         later = fx.commit({'docs/later.md': 'later\n'})
         main, tip = self.main, merge(self.main, later)
-        with self.assertRaisesRegex(ValueError, 'nothing is released.*no check covers it'):
-            ask()
-        main = later
+        for promoted in (None, later):
+            main = promoted and promote(promoted) or main
+            with self.assertRaisesRegex(ValueError, 'nothing is released.*was not promoted'):
+                ask()
+        main = self.main
+        main = promote(self.alpha)
         self.assertIn('v0.2.0-alpha.0', ask())
         main, tip = self.main, merge(self.main, self.alpha)
         first = tip
         self.assertIn('v0.2.0-alpha.0', ask())
+        fx.git('checkout', '-q', '-B', 'given-up', first)
+        tip = fx.commit({'.release/changelog/0.2.0-alpha.0.json': {'state': 'restored'}})
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):
+            ask()
+        tip = first
         # urgent: a fix alone on the release branch releases nothing, a fix with a proposal made from it does
         GitHub.tags = {'/git/ref/tags/v0.2.0-alpha.0': self.alpha}
         self.assertIn('reserved for this proposal already', ask())
@@ -255,20 +267,36 @@ class PromotionTests(unittest.TestCase):
         tip = urgent = merge(first, proposed)
         self.assertIn('v0.2.0-alpha.1', ask())
         # the next one from dev, joined with the branch as docs/release-publication.md says: dev lacks the urgent receipt
-        fx.git('checkout', '-q', 'dev')
-        fx.git('reset', '-q', '--hard', later)
-        source = fx.commit({'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'})
-        main, _ = self.propose('0.2.0-alpha.2', 'alpha', source)
-        fx.git('checkout', '-q', '-B', 'joined', main)
-        fx.git('merge', '-q', '-s', 'ours', '--no-commit', 'release/alpha')
-        fx.git('checkout', 'release/alpha', '--', '.release/proposals')
-        fx.git('commit', '-qm', 'join')
-        joined = fx.git('rev-parse', 'HEAD')
-        self.assertEqual(self.check('joined', joined, urgent), [main])
+
+        def join(version, files):
+            fx.git('checkout', '-q', '-B', 'dev', later)
+            proposal, _ = self.propose(version, 'alpha', fx.commit(files))
+            fx.git('checkout', '-q', '-B', 'joined', proposal)
+            fx.git('merge', '-q', '-s', 'ours', '--no-commit', urgent)
+            fx.git('checkout', urgent, '--', '.release/proposals')
+            fx.git('commit', '-qm', 'join')
+            return proposal, fx.git('rev-parse', 'HEAD')
+        more = {'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'}
+        main = self.main
+        without, joined = join('0.2.0-alpha.2', more)
+        with self.assertRaisesRegex(ValueError, 'made without what .* changes/9-fix.md'):
+            self.check('joined', joined, urgent)
+        main, tip = promote(without), merge(urgent, joined)
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*changes/9-fix.md'):
+            ask()
+        main = self.main
+        proposal, joined = join('0.2.0-alpha.2', {**more, 'changes/9-fix.md': '### Fixed (#9)\n\n- Urgent.\n'})
+        self.assertEqual(self.check('joined', joined, urgent), [proposal])
+        main = promote(proposal)
         tip = merge(urgent, joined)
         self.assertIn('v0.2.0-alpha.2', ask())
+        # a merge that brings the branch nothing new asks for nothing, though the proposal came inside a snapshot
+        fx.git('checkout', '-q', '-B', 'plain', tip)
+        tip = merge(tip, fx.commit({'docs/plain.md': 'x\n'}))
+        with self.assertRaisesRegex(ValueError, 'brought no new proposal'):
+            ask()
         self.assertEqual([(row['tag'], row['source']) for row in sent], [
-            ('v0.2.0-alpha.0', self.alpha), ('v0.2.0-alpha.0', self.alpha), ('v0.2.0-alpha.1', proposed), ('v0.2.0-alpha.2', main)])
+            ('v0.2.0-alpha.0', self.alpha), ('v0.2.0-alpha.0', self.alpha), ('v0.2.0-alpha.1', proposed), ('v0.2.0-alpha.2', proposal)])
 
     def test_two_proposals_travel_in_one_promotion(self):
         source = self.fixture.commit({'changes/8-b.md': '### Fixed (#8)\n\n- More.\n'})

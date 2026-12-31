@@ -135,11 +135,18 @@ class PublicationCoordinatorTests(unittest.TestCase):
             with self.subTest(attribute=attribute), self.assertRaises(PublicationError):
                 self.publication.ensure_draft(self.notes)
             setattr(self, attribute, self.source)
-        self.tip, self.proposals = "b" * 40, {"b" * 40: "another"}
-        with self.assertRaisesRegex(PublicationError, "moved on to another proposal"):
-            self.publication.ensure_draft(self.notes)
         self.assertEqual(self.writes(), [])
-        self.proposals = {}  # the merge that brought it is the tip: the proposal is the branch's own
+
+    def test_a_tag_is_reserved_for_the_branch_s_own_proposal_and_stays_good_when_the_next_one_comes(self):
+        self.tip, self.proposals, self.tag_exists = "b" * 40, {"b" * 40: "another"}, False
+        reserve = lambda: reserve_tag(self.github, "v1.2.3-beta.1", self.source, "beta")
+        with self.assertRaisesRegex(PublicationError, "moved on to another proposal"):
+            reserve()
+        self.assertEqual(self.writes(), [])
+        self.proposals = {}
+        reserve()
+        self.proposals = {self.tip: "another"}
+        reserve()
         self.publication.ensure_draft(self.notes)
 
     def test_retry_ancestry_requires_an_existing_same_input_attempt(self):

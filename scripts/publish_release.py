@@ -70,7 +70,7 @@ def execute(args):
             from publication_coordinator import state_from_release
             current = state_from_release(existing)['status']
             if current != 'draft':
-                publication.check_source(retry=True)
+                publication.check_source()
                 output_status(current)
                 return
         release = publication.ensure_draft(notes)

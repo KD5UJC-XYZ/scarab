@@ -55,8 +55,7 @@ def require_retained(github, source, tip):
 
 
 def require_current(github, source, tip):
-    """The branch holds the source, and its proposal is the source's: no later one took its place."""
-    require_retained(github, source, tip)
+    """The branch's proposal is the source's: no later one took its place."""
     held, own = (github.get("/contents/.release/proposal.json?ref=" + ref).get("sha") for ref in (tip, source))
     require(isinstance(own, str) and held == own, "the release branch has moved on to another proposal")
 
@@ -85,7 +84,9 @@ class Publication:
                 "public/draft state differs from coordinator record")
         return release
 
-    def check_source(self, retry=False):
+    def check_source(self):
+        """The tag is the identity's and its branch still holds the commit. That the proposal was the branch's own was
+        checked when the tag was reserved: a later one does not take back an approved tag."""
         tag_object, source = server_tag(self.github, self.identity["gitTag"])
         require(tag_object == self.identity["gitTagObject"] and source == self.identity["gitCommit"],
                 "server tag moved or disagrees with candidate identity")
@@ -93,15 +94,11 @@ class Publication:
         ref = self.github.get("/git/ref/" + branch)
         require(ref.get("ref") == "refs/" + branch and ref["object"]["type"] == "commit", "approved source branch missing")
         tip = commit(ref["object"]["sha"])
-        if retry:
-            require(self.checked_release() is not None, "ancestry retry requires a retained validated attempt")
-            require_retained(self.github, source, tip)
-        else:
-            require_current(self.github, source, tip)
+        require_retained(self.github, source, tip)
 
     def ensure_draft(self, notes):
         existing = self.checked_release(optional=True)
-        self.check_source(retry=existing is not None)
+        self.check_source()
         if existing:
             require(existing["body"].split(MARKER, 1)[0] == body_with_state(notes, state_from_release(existing)).split(MARKER, 1)[0],
                     "retry notes differ from the retained attempt")
@@ -158,10 +155,11 @@ def reserve_tag(github, tag, source, channel):
     require(tag.startswith("v") and release_identity.channel_for_version(tag[1:]) == channel, "tag/channel mismatch")
     branch = github.get("/git/ref/heads/release/" + channel)
     require(branch["object"]["type"] == "commit", "approved release branch missing")
-    require_current(github, source, branch["object"]["sha"])
+    require_retained(github, source, branch["object"]["sha"])
     existing = github.optional("/git/ref/tags/" + tag)
     if existing:
         require(existing.get("ref") == "refs/tags/" + tag and existing["object"] == {"type": "commit", "sha": source,
                 "url": existing["object"].get("url")}, "existing official tag differs; never move or replace it")
         return existing
+    require_current(github, source, branch["object"]["sha"])
     return github.request("POST", github.repo_path("/git/refs"), payload={"ref": "refs/tags/" + tag, "sha": source})

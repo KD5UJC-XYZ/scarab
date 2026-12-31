@@ -36,7 +36,7 @@ def main():
                                            os.environ['CANDIDATE_ARTIFACT_DIGEST'])
         publication = Publication(github, manifest['source']['buildIdentity'], os.environ['CANDIDATE_SHA256'],
                                   manifest['image']['manifest']['digest'])
-        publication.check_source(retry=publication.checked_release(optional=True) is not None)
+        publication.check_source()
         return
     if args.operation == 'approved-audit':
         from promotion_rules import owner_audit

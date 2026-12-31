@@ -80,12 +80,13 @@ What is released is the commit of the reviewed proposal that the merge brings, n
 stays on the line of `dev`, where the next proposal looks for its baseline, and nothing else that the release branch holds
 is part of a release (`scripts/release_proposal.py`, `released`).
 
-- **As a rule:** the snapshot of `dev` that was promoted to `main` (`promote/<commit>`) and holds the proposal. Commits that
-  `dev` got after the proposal are not released.
+- **As a rule:** the snapshot of `dev` whose newest commit is the proposal, after its promotion to `main`
+  (`scripts/open_promotion.py --commit <the proposal's commit>`): the promotion's tests then ran on what is released. If a
+  later snapshot was promoted first, make a new proposal.
 - **Urgent:** a branch from the release branch itself, with the fix and then a proposal made from the fix
   (`run.cjs` of the [preparation](release-pr-preparation.md#local-preview) writes it), in one pull request. Nothing may have
-  been merged into the release branch meanwhile, since the checks of that pull request are the only ones. The same fix goes
-  into `dev` in another. `main` must hold the same workflow files as the proposal, or the publication refuses it.
+  been merged into the release branch meanwhile. The same fix goes into `dev` in another, with the same changelog fragment:
+  a later proposal without that fragment is refused on this branch. `main` must hold the same workflow files as the proposal, or the publication refuses it.
 
 An urgent release leaves its proposal on the release branch alone, where it conflicts with the next one from `dev`. Join
 the two first, and open the pull request from the result:

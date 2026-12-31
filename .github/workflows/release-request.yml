@@ -3,7 +3,8 @@ name: Release request
 
 # A merge into a release branch starts its release (scripts/request_release.py): it dispatches the publication workflow
 # on main, which waits once for the owner. This run holds no release credential and cannot create a tag. It runs main's
-# scripts: the branch's files are read as data, since the token may start and stop workflow runs.
+# scripts on the branch's files. This file is the release branch's own, as for every push: what protects a release is the
+# owner's approval in the publication, not this run.
 on:
   push:
     branches: [release/alpha, release/beta, release/preprod, release/prod]
