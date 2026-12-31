@@ -1940,15 +1940,17 @@
     {
       "module": "tools",
       "path": "ledger",
-      "responsibility": "Hand-run benchmarks for the `ledger` package, and the ledger-rules report of node-diversity-conformance: the corpus's transaction fixtures judged by the mempool's decoder and rules (its package, for its package-private access)",
+      "responsibility": "Hand-run benchmarks for the `ledger` package, and the ledger-rules report of node-diversity-conformance: the corpus's transaction fixtures judged by the mempool's decoder and rules; and a scan of a Haskell node's ImmutableDB for the reference scripts its blocks name and the Plutus scripts beyond the decoder's bounds (#1979) (its package, for its package-private access)",
       "entryPoints": [
         "DetachedRecordsBench",
         "LedgerRulesMain",
         "RationalDecodeBench",
+        "RefScriptScanMain",
         "UtxoChangesBench"
       ],
       "suites": [
-        "LedgerRulesSuite"
+        "LedgerRulesSuite",
+        "RefScriptTotalsSuite"
       ],
       "docs": []
     },
