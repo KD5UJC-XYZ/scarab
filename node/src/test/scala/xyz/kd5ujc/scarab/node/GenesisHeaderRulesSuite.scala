@@ -120,6 +120,41 @@ class GenesisHeaderRulesSuite extends FunSuite:
       assertEquals(later.size, withoutForecast)
     }
 
+  for (name, readCapture) <- Vector("every-era" -> (() => eras), "preprod" -> (() => preprod)) do
+    test(s"$name headers around the handover are never refused, however old the anchor") {
+      val c = readCapture()
+      val check = rules(c)
+      val shelley = c.blocks.indexWhere(_.header.era != Era.Byron)
+      val outcomes = for
+        i <- (shelley - 10).max(1) until (shelley + 24).min(c.blocks.size)
+        header = c.blocks(i).header
+        // the state the parent's own header left, and the one read from the parent's ledger state
+        followed = check.validate(
+          c.states(i - 1),
+          c.blocks.lift(i - 2).map(b => ref(b.header)),
+          check.at(c.states(i - 1)),
+          c.blocks(i - 1).header
+        ) match
+          case HeaderRules.Outcome.Valid(next) => Some(next)
+          case _                               => None
+        parent <- followed.toVector :+ check.at(c.states(i))
+        anchor <- 0 to i
+      yield
+        val tip = c.blocks.lift(anchor - 1).map(b => ref(b.header))
+        check.validate(c.states(anchor), tip, parent, header) match
+          case HeaderRules.Outcome.Valid(next) =>
+            next match
+              case NodeHeaderState.Byron(pbft, _, _, _) =>
+                assertEquals(pbft, c.states(i + 1).consensus.byron.pbft, s"header $i from $anchor")
+              case shelley: NodeHeaderState.Shelley =>
+                assertEquals(shelley.state, c.states(i + 1).protocol, s"header $i from $anchor")
+            true
+          case HeaderRules.Outcome.Later(_) => false
+          case other                        => fail(s"header $i from $anchor: $other")
+      val (valid, later) = outcomes.partition(identity)
+      assert(valid.size > 100 && later.nonEmpty, s"${valid.size} valid, ${later.size} waiting")
+    }
+
   test("GDD windows and production header-time forecasts share every captured era horizon") {
     Vector(eras, preprod).foreach { c =>
       val history = HeaderTimeRead.mirror(c.setup.byronHistory)
