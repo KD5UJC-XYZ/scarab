@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The monitoring server's alert delivery (ops/monitoring/README.md, "Pool alerts"; #1938): Loki's ruler sends its
 alerts to the stack's Alertmanager, as Prometheus does, and each ntfy webhook the Alertmanager example shows carries
-the compact templates and an alert cap, under which no notification can pass ntfy's limits.
+the compact templates and an alert cap, under which no notification can pass ntfy's limits. The delivery is watched
+(#2072): Prometheus scrapes the Alertmanager, whose failed notifications fire an alert routed to a second destination
+as well, and an always-firing heartbeat is routed alone to a check outside the server, which the example leaves to
+the operator.
 
 The size bound is computed from the templates, not sampled: they are read as Go text/template (actions, trim markers,
 if/with/range blocks, and what dot is in each branch), every action that writes something needs a known worst case (a
@@ -27,6 +30,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SERVER = ROOT / "ops" / "monitoring" / "server"
 ALERTMANAGER = SERVER / "alertmanager"
 EXAMPLE = ALERTMANAGER / "alertmanager.example.yml"
+RULES = SERVER / "prometheus" / "rules" / "pool.yml"
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ALERTMANAGER))
 from check_ci_parity import read_yaml  # noqa: E402
@@ -148,11 +152,21 @@ def bound(nodes: list, max_alerts: int, dot: str = PAYLOAD) -> int:
 
 
 def example_receivers() -> list:
-    """The receivers the example's comment shows, read as YAML (each line less its `#   `)."""
+    """The receivers the example's comments show, each block read as YAML (each line less its `#   `)."""
     lines = EXAMPLE.read_text().splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("#   - name: "))
-    block = itertools.takewhile(lambda line: line.startswith("#   "), lines[start:])
-    return read_yaml("\n".join(line[4:] for line in block) + "\n")
+    receivers = []
+    for start in (i for i, line in enumerate(lines) if line.startswith("#   - name: ")
+                  and not lines[i - 1].startswith("#   ")):
+        block = itertools.takewhile(lambda line: line.startswith("#   "), lines[start:])
+        receivers += read_yaml("\n".join(line[4:] for line in block) + "\n")
+    return receivers
+
+
+HEARTBEAT = "heartbeat"
+
+
+def rule(name: str) -> dict:
+    return next(r for group in read_yaml(RULES.read_text())["groups"] for r in group["rules"] if r.get("alert") == name)
 
 
 class LokiRulerTest(unittest.TestCase):
@@ -179,7 +193,10 @@ class NtfyWebhookTest(unittest.TestCase):
 
     def test_the_example_sends_nothing_as_shipped(self):
         config = read_yaml(EXAMPLE.read_text())
-        self.assertEqual([sorted(receiver) for receiver in config["receivers"]], [["name"]] * 3)
+        self.assertEqual([receiver["name"] for receiver in config["receivers"]],
+                         ["discard", "critical", "warning", "delivery", HEARTBEAT])
+        for receiver in config["receivers"]:
+            self.assertEqual(sorted(receiver), ["name"], f"{receiver['name']} has an integration as shipped")
         self.assertNotIn("template=alertmanager", EXAMPLE.read_text())
 
     def test_each_ntfy_webhook_of_the_example_has_the_templates_and_the_cap(self):
@@ -189,6 +206,7 @@ class NtfyWebhookTest(unittest.TestCase):
         routed = {route["receiver"] for route in config["route"]["routes"]} - {config["route"]["receiver"]}
         receivers = example_receivers()
         self.assertEqual({receiver["name"] for receiver in receivers}, routed)
+        receivers = [receiver for receiver in receivers if receiver["name"] != HEARTBEAT]
         encoded = {f"<ntfy/{name}>": urllib.parse.quote(ntfy_webhook.template(name), safe="")
                    for name in ("title.tpl", "message.tpl")}
         for receiver in receivers:
@@ -237,6 +255,55 @@ class NtfyWebhookTest(unittest.TestCase):
         done = subprocess.run([sys.executable, "-I", script, "https://ntfy.example.invalid/alerts", "urgent"],
                               capture_output=True, text=True, timeout=60, check=True)
         self.assertEqual(read_yaml(done.stdout)[0]["max_alerts"], ntfy_webhook.MAX_ALERTS)
+
+
+class DeliveryWatchTest(unittest.TestCase):
+    """#2072: what tells the operator that notifications do not arrive."""
+
+    config = read_yaml(EXAMPLE.read_text())
+
+    def route(self, alertname: str) -> tuple[int, dict]:
+        routes = self.config["route"]["routes"]
+        found = [(i, route) for i, route in enumerate(routes) if route["matchers"] == [f'alertname="{alertname}"']]
+        self.assertEqual(len(found), 1, f"{alertname} has no route of its own")
+        return found[0]
+
+    def test_prometheus_scrapes_the_alertmanager_the_rules_read(self):
+        prometheus = read_yaml((SERVER / "prometheus" / "prometheus.yml").read_text())
+        jobs = {config["job_name"]: config for config in prometheus["scrape_configs"]}
+        self.assertEqual(jobs["alertmanager"]["static_configs"], [{"targets": ["alertmanager:9093"]}])
+        self.assertIn('alertmanager_notifications_failed_total{job="alertmanager"}',
+                      rule("AlertmanagerNotificationsFailing")["expr"])
+        self.assertIn('absent(up{job="alertmanager"})', rule("AlertmanagerMetricsMissing")["expr"])
+
+    def test_a_failed_delivery_goes_to_a_second_destination_and_the_usual_one(self):
+        index, route = self.route("AlertmanagerNotificationsFailing")
+        self.assertEqual(route["receiver"], "delivery")
+        self.assertIs(route.get("continue"), True, "without continue the alert reaches the second destination only")
+        severity = rule("AlertmanagerNotificationsFailing")["labels"]["severity"]
+        self.assertEqual(severity, "critical")
+        later = [route["receiver"] for route in self.config["route"]["routes"][index + 1:]
+                 if route["matchers"] == [f'severity="{severity}"']]
+        self.assertEqual(later, ["critical"])
+
+    def test_the_heartbeat_fires_always_and_goes_only_to_its_check(self):
+        heartbeat = rule("MonitoringHeartbeat")
+        self.assertEqual(heartbeat["expr"], "vector(1)")
+        self.assertEqual(heartbeat["labels"], {"severity": "info"}, "a host label would let a silent host inhibit it")
+        index, route = self.route("MonitoringHeartbeat")
+        self.assertEqual(index, 0, "a route before it would take it")
+        self.assertEqual(route["receiver"], HEARTBEAT)
+        self.assertNotIn("continue", route)
+        self.assertEqual((route["group_wait"], route["group_interval"], route["repeat_interval"]), ("0s", "1m", "5m"))
+        self.assertEqual([route["receiver"] for route in self.config["route"]["routes"]].count(HEARTBEAT), 1)
+        for inhibit in self.config["inhibit_rules"]:
+            self.assertNotIn("MonitoringHeartbeat", " ".join(inhibit["source_matchers"] + inhibit["target_matchers"]))
+            self.assertIn("host", inhibit["equal"], "an inhibition that does not need a host label could take it")
+
+    def test_the_heartbeat_hook_is_the_operators_to_fill(self):
+        hooks = [receiver for receiver in example_receivers() if receiver["name"] == HEARTBEAT]
+        self.assertEqual(hooks, [{"name": HEARTBEAT,
+                                  "webhook_configs": [{"url": "<heartbeat check URL>", "send_resolved": False}]}])
 
 
 class NotificationSizeTest(unittest.TestCase):

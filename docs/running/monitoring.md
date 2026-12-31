@@ -85,6 +85,9 @@ them in the file (`promtool test rules` covers them: `ops/monitoring/server/prom
 | `HostMetricsMissing` | a host of the inventory pushes no host metrics; or a host not listed reported in 7 d and pushes nothing now; 5 m | critical | The host is down or off the network; its node alerts are blind. A listed host fires until it reports again or its entry is removed. |
 | `NodeNotInInventory` | a node with a `role` reports and the inventory has no entry for its host and container, 1 h | warning | Its absence would fire for 7 days only: list it. |
 | `HostNotInInventory` | a host's agent reports and the inventory does not list the host, 1 h | warning | Likewise for the host. |
+| `AlertmanagerNotificationsFailing` | `increase(alertmanager_notifications_failed_total[15m]) > 0`, by integration and reason | critical | The Alertmanager gave up on a notification (`clientError`: refused with a 4xx, not retried), so its alerts reached no one. |
+| `AlertmanagerMetricsMissing` | the Alertmanager's `up` is 0 or absent, 10 m | warning | The rule above cannot fire without its scrape. |
+| `MonitoringHeartbeat` | `vector(1)`, always | info | The heartbeat for a check outside the monitoring server, which notices when it stops arriving. |
 
 **The inventory.** `ops/monitoring/server/prometheus/rules/inventory.yml` lists the nodes and hosts the deployment
 expects to report, each a recorded series of value 1: `scarab_inventory_node{host, container, role}` for a node, with
@@ -100,12 +103,25 @@ Notifications: the stack's Prometheus sends alerts to its Alertmanager, as Loki'
 operator's, and the Alertmanager groups them by `host`, routes on `severity` (`critical` and `warning` to their
 receivers, `info` to the dashboard only), sends resolved notices, and holds back a node's other alerts while
 `PoolNodeDown` or `PoolNodeMetricsMissing` of the same node, or `HostMetricsMissing` of its host, explains them (the
-rotation driver's alerts, which carry the host only, are held back by the host's). The receivers are the operator's: the
+rotation driver's alerts, which carry the host only, are held back by the host's). Two routes come first.
+`MonitoringHeartbeat` goes to `heartbeat` alone, about every 5 minutes, and `AlertmanagerNotificationsFailing` goes to
+`delivery` as well as to `critical`. The receivers are the operator's: the
 server's own `alertmanager.yml`, which `deploy.sh` starts from the committed
 `ops/monitoring/server/alertmanager/alertmanager.example.yml` (it sends nothing and shows ntfy webhooks), so no address
 or credential is in the repository. Through ntfy, a notification lists at most 10 alerts, and the example's templates
 keep its rendered title and message under ntfy's default limit of 4096 bytes (the example says how and why).
 `amtool check-config` in the `prom/alertmanager` image checks it.
+
+**Monitoring the monitoring server.** Prometheus scrapes the stack's Alertmanager (job `alertmanager`), so its
+`alertmanager_notifications_failed_total` has a history and `AlertmanagerNotificationsFailing` reads it. That alert
+travels the same way as the notifications that failed, hence the second receiver, `delivery`: give it a path that
+does not share the failing one's (another ntfy server, or another integration). Prometheus, the Alertmanager and Loki
+run on one host, and nothing they send can report that host's loss, or a path out of it that is cut. That is what the
+heartbeat is for: `heartbeat` takes a webhook to a dead man's switch on another machine, a check that raises its own
+alarm when no request arrives within its period (15 minutes suits the example's 5). The example ships it without a
+URL, so nothing is sent: the check, its URL and any credential in it are the operator's to supply. A server's own
+`alertmanager.yml` is never overwritten: an existing one takes these routes, receivers and the inhibition by node
+from the example by hand.
 
 Checks: `promtool check rules` and `promtool test rules` in the `prom/prometheus` image, and
 `python3 -m unittest scripts/tests/test_dashboards.py` (the generated JSON is the committed JSON, every metric a

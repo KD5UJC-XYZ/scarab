@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# The agents push (remote write); Prometheus only scrapes itself and Loki.
+# The agents push (remote write); Prometheus only scrapes itself, Loki and the Alertmanager (whose
+# alertmanager_notifications_failed_total the rule AlertmanagerNotificationsFailing reads).
 global:
   scrape_interval: 30s
   evaluation_interval: 30s
@@ -27,3 +28,6 @@ scrape_configs:
   - job_name: loki
     static_configs:
       - targets: [loki:3100]
+  - job_name: alertmanager
+    static_configs:
+      - targets: [alertmanager:9093]

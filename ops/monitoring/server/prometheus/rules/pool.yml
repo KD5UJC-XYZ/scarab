@@ -8,7 +8,7 @@
 # `role="pool"`, so a node that does not forge never fires them; the node-health rules apply to every node.
 # The rotation driver's series (scarab_kes_rotation_*) come from the host's node exporter textfile collector
 # and carry `host` only; the driver runs only beside a producer. The `monitoring` group tests the nodes and hosts
-# against the inventory of rules/inventory.yml.
+# against the inventory of rules/inventory.yml and watches the stack's own Alertmanager.
 groups:
   - name: pool-kes
     rules:
@@ -247,3 +247,36 @@ groups:
           description: >-
             rules/inventory.yml has no entry for the host: if its agent stops, HostMetricsMissing fires for 7 days
             only. List it.
+      # the stack watching itself: what it sends, and a heartbeat for a check outside it
+      - alert: AlertmanagerNotificationsFailing
+        expr: >-
+          sum by (integration, reason) (increase(alertmanager_notifications_failed_total{job="alertmanager"}[15m])) > 0
+        for: 0m
+        labels: {severity: critical}
+        annotations:
+          summary: "notifications through {{ $labels.integration }} failed ({{ $labels.reason }})"
+          description: >-
+            The Alertmanager gave up on at least one notification in 15 minutes: after its retries, or at once when it
+            was refused (`clientError` is a 4xx answer, which is not retried). The alerts in it reached no one. The
+            Alertmanager's log has the answer it got. The example configuration also routes this alert to a second
+            destination of its own (`delivery`), so that it can arrive while the usual one refuses.
+      - alert: AlertmanagerMetricsMissing
+        expr: up{job="alertmanager"} == 0 or absent(up{job="alertmanager"})
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "the Alertmanager's metrics are not scraped"
+          description: >-
+            Prometheus has not scraped the Alertmanager for 10 minutes, so AlertmanagerNotificationsFailing cannot
+            fire. If the Alertmanager is down nothing is sent at all, and only the outside check of
+            MonitoringHeartbeat notices.
+      - alert: MonitoringHeartbeat
+        expr: vector(1)
+        for: 0m
+        labels: {severity: info}
+        annotations:
+          summary: "the monitoring server's heartbeat"
+          description: >-
+            Always firing. The example configuration sends it about every 5 minutes to a check outside the monitoring
+            server, which raises its own alarm when it stops arriving: Prometheus or its rules stopped, the
+            Alertmanager is down or cannot reach out, or the host is gone. Never silence or inhibit it.

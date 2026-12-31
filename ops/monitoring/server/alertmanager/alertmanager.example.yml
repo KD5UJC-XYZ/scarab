@@ -5,7 +5,8 @@
 #
 # Routing: one notification group per host; `critical` alerts go to `critical`, `warning` to `warning`, `info`
 # only to the dashboard. Resolved notices are sent. While a node or its host reports nothing, the alerts that
-# depend on its series are inhibited.
+# depend on its series are inhibited. Two routes come first: the always-firing MonitoringHeartbeat goes to
+# `heartbeat` alone, and AlertmanagerNotificationsFailing to `delivery` as well as to `critical`.
 #
 # To deliver through ntfy (https://ntfy.sh, or a self-hosted server), add a webhook to each receiver, written by
 # ntfy_webhook.py (beside this file) for the topic and a priority, which sets how loudly it arrives:
@@ -23,6 +24,15 @@
 #       - url: '<topic URL>?priority=default&template=yes&t=<ntfy/title.tpl>&m=<ntfy/message.tpl>'
 #         max_alerts: 10
 #         send_resolved: true
+#   - name: delivery
+#     webhook_configs:
+#       - url: '<topic URL>?priority=urgent&template=yes&t=<ntfy/title.tpl>&m=<ntfy/message.tpl>'
+#         max_alerts: 10
+#         send_resolved: true
+#
+# `delivery` receives AlertmanagerNotificationsFailing, which `critical` receives too: give it a path that does not
+# share the failing one's, another topic on another ntfy server or another integration than ntfy, so that one of the
+# two arrives when the other is refused.
 #
 # The templates of ntfy/ go in the URL, percent-encoded, because ntfy refuses a templated message or title over its
 # message-size-limit (4096 bytes by default), and its predefined `alertmanager` template writes every alert of a
@@ -33,6 +43,16 @@
 # computes the bound). A group cut at ten whose listed alerts are resolved is titled "Alerts", not "Resolved", since
 # one not listed may still fire.
 #
+# The heartbeat: `heartbeat` takes a webhook to a dead man's switch on a machine other than the monitoring server, a
+# check that raises its own alarm when no request has arrived for its period. The route below sends MonitoringHeartbeat
+# there about every 5 minutes (repeat_interval, checked every group_interval); give the check a period of 15 minutes.
+# The repository names no such service: the URL, and any credential in it, are the operator's.
+#
+#   - name: heartbeat
+#     webhook_configs:
+#       - url: '<heartbeat check URL>'
+#         send_resolved: false
+#
 # Check the file with `amtool check-config alertmanager.yml` (in the prom/alertmanager image).
 route:
   receiver: discard
@@ -41,6 +61,16 @@ route:
   group_interval: 5m
   repeat_interval: 12h
   routes:
+    # the heartbeat goes to its check only, at a fixed cadence, and to nothing else
+    - matchers: ['alertname="MonitoringHeartbeat"']
+      receiver: heartbeat
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 5m
+    # a failed delivery also goes to a second destination; `continue` passes it on to `critical` below as well
+    - matchers: ['alertname="AlertmanagerNotificationsFailing"']
+      receiver: delivery
+      continue: true
     - matchers: ['severity="critical"']
       receiver: critical
       repeat_interval: 4h
@@ -64,3 +94,5 @@ receivers:
   - name: discard
   - name: critical
   - name: warning
+  - name: delivery
+  - name: heartbeat

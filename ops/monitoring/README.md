@@ -135,7 +135,10 @@ thresholds and their reasons are in [docs/running/monitoring.md](../../docs/runn
 
 The absence alerts test against the inventory, [`server/prometheus/rules/inventory.yml`](server/prometheus/rules/inventory.yml):
 the nodes and hosts this deployment expects to report, which a reviewed change edits when one is added or taken out of
-service ([docs/running/monitoring.md](../../docs/running/monitoring.md), "The inventory").
+service ([docs/running/monitoring.md](../../docs/running/monitoring.md), "The inventory"). The stack also watches its
+own delivery: Prometheus scrapes the Alertmanager and alerts on its failed notifications, and the always-firing
+`MonitoringHeartbeat` is routed in the example to a `heartbeat` receiver for a dead man's switch on another machine,
+whose URL the operator supplies (none is in the repository).
 
 ## What the agent can reach
 

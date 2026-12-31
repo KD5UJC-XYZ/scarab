@@ -341,6 +341,79 @@ tests:
               description: >-
                 rules/inventory.yml has no entry for the host: if its agent stops, HostMetricsMissing fires for 7 days
                 only. List it.
+      # no Alertmanager series at all: the delivery rule is blind, and says so
+      - eval_time: 30m
+        alertname: AlertmanagerMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: alertmanager}
+            exp_annotations:
+              summary: "the Alertmanager's metrics are not scraped"
+              description: >-
+                Prometheus has not scraped the Alertmanager for 10 minutes, so AlertmanagerNotificationsFailing cannot
+                fire. If the Alertmanager is down nothing is sent at all, and only the outside check of
+                MonitoringHeartbeat notices.
+
+  # the Alertmanager's delivery: a notification it gave up on fires, until 15 minutes have passed without another; a
+  # counter reset at its restart does not; a scrape that fails is reported; the heartbeat fires at all times
+  - interval: 1m
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager", instance="alertmanager:9093", integration="webhook", reason="clientError"}'
+        values: '0x10 1x50'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager", instance="alertmanager:9093", integration="email", reason="other"}'
+        values: '5x20 0x40'
+      - series: 'up{job="alertmanager", instance="alertmanager:9093"}'
+        values: '1x30 0x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts:
+          - exp_labels: {severity: critical, integration: webhook, reason: clientError}
+            exp_annotations:
+              summary: "notifications through webhook failed (clientError)"
+              description: >-
+                The Alertmanager gave up on at least one notification in 15 minutes: after its retries, or at once when it
+                was refused (`clientError` is a 4xx answer, which is not retried). The alerts in it reached no one. The
+                Alertmanager's log has the answer it got. The example configuration also routes this alert to a second
+                destination of its own (`delivery`), so that it can arrive while the usual one refuses.
+      - eval_time: 30m
+        alertname: AlertmanagerNotificationsFailing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: AlertmanagerMetricsMissing
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: AlertmanagerMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: alertmanager, instance: "alertmanager:9093"}
+            exp_annotations:
+              summary: "the Alertmanager's metrics are not scraped"
+              description: >-
+                Prometheus has not scraped the Alertmanager for 10 minutes, so AlertmanagerNotificationsFailing cannot
+                fire. If the Alertmanager is down nothing is sent at all, and only the outside check of
+                MonitoringHeartbeat notices.
+      - eval_time: 0m
+        alertname: MonitoringHeartbeat
+        exp_alerts:
+          - exp_labels: {severity: info}
+            exp_annotations:
+              summary: "the monitoring server's heartbeat"
+              description: >-
+                Always firing. The example configuration sends it about every 5 minutes to a check outside the monitoring
+                server, which raises its own alarm when it stops arriving: Prometheus or its rules stopped, the
+                Alertmanager is down or cannot reach out, or the host is gone. Never silence or inhibit it.
+      - eval_time: 45m
+        alertname: MonitoringHeartbeat
+        exp_alerts:
+          - exp_labels: {severity: info}
+            exp_annotations:
+              summary: "the monitoring server's heartbeat"
+              description: >-
+                Always firing. The example configuration sends it about every 5 minutes to a check outside the monitoring
+                server, which raises its own alarm when it stops arriving: Prometheus or its rules stopped, the
+                Alertmanager is down or cannot reach out, or the host is gone. Never silence or inhibit it.
 
   # a lost block while earlier blocks were adopted: increase() over a window extrapolated forged further back
   # than didnt_adopt, which starts the window at zero, and fired on the fraction left with nothing missing
