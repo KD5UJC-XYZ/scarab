@@ -18,8 +18,9 @@ import xyz.kd5ujc.scarab.uplc.bls.{BlsBackend, BlsFault, BlsGroup, BlsRefusal, G
   * `scalarMul` with the bound of variants D and E, or without it as in variants A to C, and
   * `multiScalarMul`, bounded in every variant. This adapter adds no check of its own.
   *
-  * Scalus tells its refusals apart by the text of an exception only. Each operation names the texts
-  * that are refusals of that operation; every other exception is a [[BlsFault]].
+  * Scalus tells its refusals apart by the text of an exception only. Each operation names the whole
+  * text of each of its refusals, for its group and its argument; every other exception is a
+  * [[BlsFault]].
   */
 object ScalusBls extends BlsBackend:
   type P1 = G1Element
@@ -67,25 +68,29 @@ object ScalusBls extends BlsBackend:
     protected def element(value: Constant): Option[P]
     protected def scalarMulFun: DefaultFun
     protected def multiScalarMulFun: DefaultFun
+    protected def compressedSize: Int
 
-    protected val badPoint: Refusals =
-      case e: IllegalArgumentException
-          if e.getMessage.startsWith(
-            s"${Required}Invalid length of bytes for compressed point of $group:"
-          ) || e.getMessage.startsWith(
-            s"${Required}Compressed bit isn't set for point in $group,"
-          ) || e.getMessage == "BLST_ERROR: bad point encoding" =>
-        BlsRefusal.BadEncoding
-      case e: IllegalArgumentException if e.getMessage == "BLST_ERROR: point is not on curve" =>
-        BlsRefusal.PointNotOnCurve
-      case e: IllegalArgumentException if e.getMessage == "BLST_ERROR: point is not in group" =>
-        BlsRefusal.PointNotInGroup
+    /** The refusals of `uncompress`, whose texts quote the bytes. */
+    protected def badPoint(bytes: ByteString): Refusals =
+      val badEncodings = Set(
+        s"${Required}Invalid length of bytes for compressed point of $group: " +
+          s"expected $compressedSize, actual: ${bytes.size}, byteString: $bytes",
+        s"${Required}Compressed bit isn't set for point in $group, byteString: $bytes",
+        "BLST_ERROR: bad point encoding"
+      )
+      {
+        case e: IllegalArgumentException if badEncodings(e.getMessage) => BlsRefusal.BadEncoding
+        case e: IllegalArgumentException if e.getMessage == "BLST_ERROR: point is not on curve" =>
+          BlsRefusal.PointNotOnCurve
+        case e: IllegalArgumentException if e.getMessage == "BLST_ERROR: point is not in group" =>
+          BlsRefusal.PointNotInGroup
+      }
 
-    protected val bigDst: Refusals =
+    protected def bigDst(dst: ByteString): Refusals =
       case e: IllegalArgumentException
-          if e.getMessage.startsWith(
-            s"${Required}Invalid length of bytes for dst parameter of hashToGroup of $group,"
-          ) =>
+          if e.getMessage ==
+            s"${Required}Invalid length of bytes for dst parameter of hashToGroup of $group, " +
+            s"expected: <= 255, actual: ${dst.size}" =>
         BlsRefusal.DstTooBig
 
     private def outOfBounds(operation: String): Refusals =
@@ -125,9 +130,11 @@ object ScalusBls extends BlsBackend:
         case _                                => None
       protected def scalarMulFun: DefaultFun = DefaultFun.Bls12_381_G1_scalarMul
       protected def multiScalarMulFun: DefaultFun = DefaultFun.Bls12_381_G1_multiScalarMul
+      protected def compressedSize: Int = 48
 
       def uncompress(bytes: Bytes): Result[P1] =
-        call(badPoint)(platform.bls12_381_G1_uncompress(scalusBytes(bytes)))
+        val compressed = scalusBytes(bytes)
+        call(badPoint(compressed))(platform.bls12_381_G1_uncompress(compressed))
       def compress(p: P1): Result[Bytes] =
         call(noRefusal)(scarabBytes(platform.bls12_381_G1_compress(p)))
       def add(a: P1, b: P1): Result[P1] = call(noRefusal)(platform.bls12_381_G1_add(a, b))
@@ -135,7 +142,8 @@ object ScalusBls extends BlsBackend:
       def equal(a: P1, b: P1): Result[Boolean] =
         call(noRefusal)(platform.bls12_381_G1_equal(a, b))
       def hashToGroup(message: Bytes, dst: Bytes): Result[P1] =
-        call(bigDst)(platform.bls12_381_G1_hashToGroup(scalusBytes(message), scalusBytes(dst)))
+        val tag = scalusBytes(dst)
+        call(bigDst(tag))(platform.bls12_381_G1_hashToGroup(scalusBytes(message), tag))
 
   val g2: BlsGroup[P2] =
     new PlatformGroup[P2](Group.G2, DefaultUni.BLS12_381_G2_Element):
@@ -145,9 +153,11 @@ object ScalusBls extends BlsBackend:
         case _                                => None
       protected def scalarMulFun: DefaultFun = DefaultFun.Bls12_381_G2_scalarMul
       protected def multiScalarMulFun: DefaultFun = DefaultFun.Bls12_381_G2_multiScalarMul
+      protected def compressedSize: Int = 96
 
       def uncompress(bytes: Bytes): Result[P2] =
-        call(badPoint)(platform.bls12_381_G2_uncompress(scalusBytes(bytes)))
+        val compressed = scalusBytes(bytes)
+        call(badPoint(compressed))(platform.bls12_381_G2_uncompress(compressed))
       def compress(p: P2): Result[Bytes] =
         call(noRefusal)(scarabBytes(platform.bls12_381_G2_compress(p)))
       def add(a: P2, b: P2): Result[P2] = call(noRefusal)(platform.bls12_381_G2_add(a, b))
@@ -155,7 +165,8 @@ object ScalusBls extends BlsBackend:
       def equal(a: P2, b: P2): Result[Boolean] =
         call(noRefusal)(platform.bls12_381_G2_equal(a, b))
       def hashToGroup(message: Bytes, dst: Bytes): Result[P2] =
-        call(bigDst)(platform.bls12_381_G2_hashToGroup(scalusBytes(message), scalusBytes(dst)))
+        val tag = scalusBytes(dst)
+        call(bigDst(tag))(platform.bls12_381_G2_hashToGroup(scalusBytes(message), tag))
 
   def millerLoop(a: P1, b: P2): Result[Ml] =
     call(noRefusal)(platform.bls12_381_millerLoop(a, b))
