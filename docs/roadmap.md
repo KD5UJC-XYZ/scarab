@@ -273,7 +273,7 @@ authorizes no new public synchronization or operational change.
 
 Release management stays open under AUD-09
 ([#161](https://github.com/KD5UJC-XYZ/scarab/issues/161)): the planned protected PR promotion `feat/*` ->
-`dev` -> `main` (only same-repository `dev` may target `main`) and the planned protected `release/alpha`,
+`dev` -> `main` (only a tested snapshot of `dev` may target `main`) and the planned protected `release/alpha`,
 `release/beta`, `release/preprod` and `release/prod` branches, whose tag suffixes are `-alpha.N`,
 `-beta.N`, `-rc.N` and no suffix. Work targets `main` until the cutover. Plain Scarab SemVer and
 protected Git tags govern releases; the compatibility matrix states reference support separately. The

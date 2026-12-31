@@ -326,18 +326,17 @@ Each piece of work lives in its own git worktree (`git worktree add`) with its o
 devnet name and sbt server socket. Work branches from and targets `main` for now; run the
 change-level gates on the substantive change before first reporting it ready. If the target advances,
 follow [rebase validation](#rebase-validation). The owner will activate
-`feat/*` -> `dev` -> `main` promotion separately. After that cutover, only the same repository's
-`dev` branch may be promoted into `main`; all other PR targets accept any source branch.
-The [promotion workflow](docs/promotion-cutover.md) replaces main's merge button at cutover,
-because a commit-bound status check alone cannot distinguish PRs sharing the same commit.
+`feat/*` -> `dev` -> `main` promotion separately. After that cutover, `main` takes only
+[promotions](docs/promotion-cutover.md): snapshots of `dev` whose tests passed, opened with
+`scripts/open_promotion.py`; all other PR targets accept any source branch.
 `release/alpha`, `release/beta`, `release/preprod` and `release/prod` also require reviewed PRs
 after cutover. Their planned tag suffixes are `-alpha.N`, `-beta.N`, `-rc.N` and no suffix,
 respectively; environment creation and protection setup remain deferred.
 
 The owner-directed [release and hardening design](docs/design/releases.md) supersedes the research
 phase landing and `main` hotfix-line plans at cutover. #161 tracks enforcement: required checks, branch/tag
-protection and the two-party [review model](docs/design/releases.md#review-model): an agent starts a promotion
-or release run and the owner approves it.
+protection and the two-party [review model](docs/design/releases.md#review-model): an agent opens a promotion
+or starts a release run and the owner approves it.
 These documents state the intended policy, not proof settings are enabled. Repository settings
 remain the maintainer's responsibility. The owner authorized aligning `dev` to `main` on
 2026-10-21; preserve its prior history before a lease-protected alignment. Any later destructive
@@ -367,8 +366,8 @@ affect them. Recheck factual claims against the new base. Apply the rule for the
   against the current head and base. A check attached only to the source commit cannot establish that pair.
   Where the merge queue is on for the target, its run on the queue's commit is that evidence
   (below).
-- **Promotion.** After cutover, the [controller](docs/promotion-cutover.md) also requires the approved
-  head and base for `dev` to `main`. Refresh the promotion if either moves. Until cutover, PRs into
+- **Promotion.** After cutover, a [promotion](docs/promotion-cutover.md) is a snapshot that never moves, tested as it
+  is and merged by the queue of `main`; when `dev` moves on, it needs nothing. Until cutover, PRs into
   `main` use the same integration rule above. For other targets use the ordinary change-level gates.
 
 <a id="merge-queue"></a>
