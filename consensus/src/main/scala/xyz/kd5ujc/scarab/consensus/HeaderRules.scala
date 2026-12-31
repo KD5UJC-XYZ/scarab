@@ -86,9 +86,16 @@ object HeaderRules:
   enum ForecastReason:
     case ShelleyLedgerNotReady
     case Horizon(slot: BigInt, tipSlot: BigInt)
+
+    /** A Byron header whose parent is in Shelley, under a ledger at `tipSlot` that is still in
+      * Byron and forecasts Byron for the slot.
+      */
+    case AnchorBehindParent(tipSlot: BigInt)
     def message: String = this match
       case ShelleyLedgerNotReady =>
         "the Shelley ledger exists once the first Shelley block is applied"
+      case AnchorBehindParent(tip) =>
+        s"the ledger at slot $tip is in Byron, and the header's parent is not"
       case Horizon(slot, tip) =>
         s"slot $slot is beyond the forecast horizon of the ledger at slot $tip"
   enum Outcome[+H]:

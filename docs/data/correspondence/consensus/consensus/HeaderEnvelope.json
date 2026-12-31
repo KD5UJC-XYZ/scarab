@@ -2,8 +2,8 @@
  "entries": {
   "def consensus.HeaderEnvelope.check": {
    "class": "Mirror",
-   "digest": "341b46a2abbc2bc3",
-   "note": "The number, the slot, the previous hash and the checkpoint, in the order of the reference, with Byron's rules for a boundary block within Byron and the combinator's between eras; the additional checks of an era are its rules', and a Byron header after one of a later era is the caller's to refuse",
+   "digest": "558ca9cc6608b3e5",
+   "note": "The number, the slot, the previous hash and the checkpoint, in the order of the reference, with Byron's rules for a boundary block within Byron and the combinator's between eras, a Byron header after one of a later era included; the additional checks of an era are its rules'",
    "structure": "same",
    "upstream": [
     {
@@ -45,6 +45,14 @@
     "object consensus.HeaderEnvelope"
    ],
    "reason": "Holds the envelope checks of every era"
+  },
+  {
+   "definitions": [
+    "def consensus.HeaderEnvelope.Parent.byron",
+    "enum consensus.HeaderEnvelope.Parent",
+    "object consensus.HeaderEnvelope.Parent"
+   ],
+   "reason": "the kind of the parent, on which the next number and slot depend: the reference has it in the types of the two blocks"
   }
  ],
  "source": "consensus/src/main/scala/xyz/kd5ujc/scarab/consensus/HeaderEnvelope.scala"

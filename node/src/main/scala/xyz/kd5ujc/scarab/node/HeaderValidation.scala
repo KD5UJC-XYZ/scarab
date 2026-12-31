@@ -7,7 +7,7 @@ import xyz.kd5ujc.scarab.consensus.*
 import xyz.kd5ujc.scarab.consensus.HeaderRules.{ForecastReason, Outcome, Prepared}
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.ledger.*
-import xyz.kd5ujc.scarab.ledger.byron.{ByronLedger, ByronLedgerState}
+import xyz.kd5ujc.scarab.ledger.byron.ByronLedgerState
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
 import xyz.kd5ujc.scarab.ledger.state.{
   BlockNo,
@@ -101,6 +101,23 @@ private[node] final class ShelleyHeaderForecast[S](config: PraosConfig, globals:
           .prepare(ledger, afterVoting, tip, prev, h, forecastLimit, genericEnvelope, cfg, glob)
           .map(ShelleyValidated(_, LeiosView.WithoutLeios, LeiosCert.Absent))
       )
+
+  /** The answer to a Byron header from a Shelley-based anchor ([[ShelleyHeaderRules.refuseByron]]),
+    * in the geometry [[prepareShelley]] validates with.
+    */
+  private[node] def refuseByron[E <: EraTag](
+      anchor: S,
+      ledger: EraRead[E],
+      afterVoting: Long,
+      tip: Option[BlockRef],
+      h: Header.Byron,
+      genericEnvelope: Either[HeaderError, Unit]
+  ): HeaderRules.Prepared[Nothing] =
+    val firstShelley = anchor.consensus.byron.firstShelleyEpoch
+    val cfg =
+      firstShelley.fold(config)(first => config.copy(geometry = config.geometry.resolved(first)))
+    val glob = firstShelley.fold(globals)(first => globals.copy(firstEpoch = first))
+    ShelleyHeaderRules.refuseByron(ledger, afterVoting, tip, h, genericEnvelope, cfg, glob)
 
   /** The Leios view at the tip of `anchor` 's ledger ([[Praos2Headers.viewOfTip]]), in the geometry
     * [[prepareShelley]] validates with; a build without Praos2 has no Leios.
@@ -368,14 +385,19 @@ private[node] final class Praos2Headers private ():
       header: LeiosHeader
   ): AnnouncementCheck =
     import xyz.kd5ujc.scarab.ledger.AnnouncementInvalidity as Invalidity
-    val (viewEra, maxFor, epoch, _) = byronRange(cfg, byron, ledger, header.slot)
+    val forecast = ByronForecast.at(cfg.geometry, byron, ledger, header.slot)
     AnnouncementCheck.Checked(
       Left(
-        if header.slot >= maxFor then Invalidity.OutsideHorizon
+        if header.slot >= forecast.bound then Invalidity.OutsideHorizon
         else
           Invalidity.EnvelopeInvalid(
             EnvelopeError
-              .WrongEra(Era.Dijkstra, viewEra, epoch, BigInt(ledger.update.adoptedVersion.major))
+              .WrongEra(
+                Era.Dijkstra,
+                forecast.era,
+                forecast.epoch,
+                BigInt(ledger.update.adoptedVersion.major)
+              )
           )
       )
     )
@@ -403,11 +425,16 @@ private[node] final class Praos2Headers private ():
       genericEnvelope: Either[HeaderError, Unit]
   ): Option[Prepared[ProtocolState]] =
     Option.when(h.era == Era.Dijkstra) {
-      val (viewEra, maxFor, epoch, boundary) = byronRange(cfg, byron, ledger, h.slot)
-      if h.slot >= maxFor then
+      val forecast = ByronForecast.at(cfg.geometry, byron, ledger, h.slot)
+      if h.slot >= forecast.bound then
         Prepared.Unknown(
           ForecastReason
-            .Horizon(h.slot, boundary.fold(ledger.lastSlot)(_ => tip.fold(BigInt(-1))(_.slot)))
+            .Horizon(
+              h.slot,
+              forecast match
+                case _: ByronForecast.InByron   => ledger.lastSlot
+                case _: ByronForecast.InShelley => tip.fold(BigInt(-1))(_.slot)
+            )
         )
       else
         genericEnvelope.fold(
@@ -416,7 +443,12 @@ private[node] final class Praos2Headers private ():
             Prepared.Invalid(
               HeaderError.Envelope(
                 EnvelopeError
-                  .WrongEra(h.era, viewEra, epoch, BigInt(ledger.update.adoptedVersion.major))
+                  .WrongEra(
+                    h.era,
+                    forecast.era,
+                    forecast.epoch,
+                    BigInt(ledger.update.adoptedVersion.major)
+                  )
               )
             )
         )
@@ -443,33 +475,6 @@ private[node] final class Praos2Headers private ():
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
         LeiosView.WithoutLeios
 
-  /** The era of the view a Byron anchor forecasts for `slot`, the exclusive bound of its range, the
-    * slot's epoch, and the Shelley boundary once `slot` is past it ([[fromByron]]).
-    */
-  private[node] def byronRange(
-      cfg: PraosConfig,
-      byron: ByronRules.Config,
-      ledger: ByronLedgerState,
-      slot: BigInt
-  ): (Era, BigInt, BigInt, Option[(BigInt, EpochGeometry)]) =
-    val k = byron.ledger.genesis.securityParam
-    val boundary = byron.configuredShelleyEpoch
-      .orElse(ByronLedger.transition(byron.ledger, ledger))
-      .map(first => (first, cfg.geometry.resolved(first)))
-      .filter((first, geometry) => slot >= geometry.firstSlot(first))
-    boundary match
-      case Some((first, geometry)) =>
-        (
-          Era.Shelley,
-          geometry.firstSlot(first) + geometry.stabilityWindow.toBigInt,
-          geometry.epochOf(slot),
-          boundary
-        )
-      case None =>
-        // the Byron forecast is at the ledger's last slot, 0 at the genesis
-        // (`at = NotOrigin (cvsLastSlot st)`), so its bound is that slot + 1 + 2k there too
-        (Era.Byron, ledger.lastSlot + 1 + 2 * k, slot / byron.ledger.epochSlots, None)
-
   /** [[leiosView]] from an anchor still in Byron: its view is Byron's or Shelley's, never
     * Dijkstra's ([[fromByron]]), so none within the range.
     */
@@ -479,8 +484,8 @@ private[node] final class Praos2Headers private ():
       ledger: ByronLedgerState,
       slot: BigInt
   ): Either[Praos2Headers.Unforecast, Option[Praos2.LedgerView]] =
-    val (_, maxFor, _, _) = byronRange(cfg, byron, ledger, slot)
-    Either.cond(slot < maxFor, None, Praos2Headers.Unforecast.Horizon)
+    val forecast = ByronForecast.at(cfg.geometry, byron, ledger, slot)
+    Either.cond(slot < forecast.bound, None, Praos2Headers.Unforecast.Horizon)
 
   /** No view for `h`: past the range no verdict yet; a view the node cannot make, or a slot its
     * vocabulary cannot hold, a defect of its own; a ledger that cannot be read, a refusal.

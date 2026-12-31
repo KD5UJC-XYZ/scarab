@@ -63,8 +63,7 @@ class ProviderDefectBoundarySuite extends xyz.kd5ujc.scarab.network.FailsOnUncau
     NodeHeaderState.Shelley(
       forged.states(index - 1).protocol,
       Some(ref(forged.headers(index - 1))),
-      forged.genesis.consensus.byron.firstShelleyEpoch,
-      None
+      forged.genesis.consensus.byron.firstShelleyEpoch
     )
 
   private def validate(verdicts: Verdicts, header: Header.Shelley) =

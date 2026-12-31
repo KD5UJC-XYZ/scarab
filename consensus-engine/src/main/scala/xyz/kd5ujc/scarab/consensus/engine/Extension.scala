@@ -69,7 +69,11 @@ private[engine] object Extension:
     val parent = chain.tip
     val rules = parent.standing.rules
     val envelope =
-      HeaderEnvelope.check(context.checkpoints)(parent.block, h, previousBoundary = false)
+      HeaderEnvelope.check(context.checkpoints)(
+        parent.block,
+        h,
+        HeaderEnvelope.Parent.ShelleyBased
+      )
     for
       _ <- placed(chain, anchor, rules.geometry).leftMap(NoVerdict.Anchor(_))
       verdict <- anchor.tip.filter(h.slot < _.slot) match

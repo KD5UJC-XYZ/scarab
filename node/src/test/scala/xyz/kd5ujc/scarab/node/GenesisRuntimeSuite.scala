@@ -222,7 +222,6 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
                     xyz.kd5ujc.scarab.consensus.state.ProtocolState
                       .initial(Era.Babbage, Bytes.empty),
                     None,
-                    None,
                     None
                   )
                 ),
@@ -477,8 +476,7 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
     NodeHeaderState.Shelley(
       xyz.kd5ujc.scarab.consensus.state.ProtocolState.initial(Era.Babbage, Bytes.empty),
       None,
-      Some(BigInt(0)),
-      None
+      Some(BigInt(0))
     )
   )
 
@@ -645,7 +643,6 @@ class GenesisRuntimeSuite extends FailsOnUncaught:
         val two = header(2)
         val state = NodeHeaderState.Shelley(
           xyz.kd5ujc.scarab.consensus.state.ProtocolState.initial(Era.Babbage, Bytes.empty),
-          None,
           None,
           None
         )

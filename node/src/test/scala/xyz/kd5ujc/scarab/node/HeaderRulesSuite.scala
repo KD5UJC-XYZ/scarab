@@ -65,8 +65,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
     NodeHeaderState.Shelley(
       if i == 0 then forged.genesis.protocol else forged.states(i - 1).protocol,
       forged.headers.take(i).lastOption.map(ref),
-      forged.genesis.consensus.byron.firstShelleyEpoch,
-      None
+      forged.genesis.consensus.byron.firstShelleyEpoch
     )
 
   private def expected(i: Int): NodeHeaderState.Shelley =
@@ -466,8 +465,7 @@ class HeaderRulesSuite extends ScalaCheckSuite:
     NodeHeaderState.Shelley(
       if i == 0 then shortChain.genesis.protocol else shortChain.states(i - 1).protocol,
       shortChain.headers.take(i).lastOption.map(ref),
-      shortChain.genesis.consensus.byron.firstShelleyEpoch,
-      None
+      shortChain.genesis.consensus.byron.firstShelleyEpoch
     )
 
   /** The state with the mark snapshot of its epoch state emptied. */
@@ -571,25 +569,45 @@ class HeaderRulesSuite extends ScalaCheckSuite:
     )
   }
 
-  test("a Shelley header state cannot accept a Byron header") {
-    val h = Header
+  test(
+    "a Byron header after a Shelley-based chain: its envelope, then its era, then the forecast"
+  ) {
+    val last = forged.headers.size - 1
+    val (state, tip) = (forged.states(last), ref(forged.headers(last)))
+    def byron(boundary: Boolean, slot: BigInt, number: BigInt) = Header
       .UnsizedByron(
-        Bytes.empty,
-        Bytes.empty,
-        boundary = false,
-        epoch = 0,
-        slotInEpoch = 1,
-        epochSlots = 100,
-        blockNo = 1,
-        prevHash = None
+        Bytes(Vector.fill(1)(1.toByte)),
+        Bytes(Vector.fill(32)(9.toByte)),
+        boundary,
+        // a boundary header of epoch 0 names the genesis, not a block
+        epoch = slot,
+        slotInEpoch = 0,
+        epochSlots = 1,
+        blockNo = number,
+        prevHash = Some(tip.hash)
       )
       .withSizeHint(FetchTesting.sizeHint(1))
-    assertEquals(
-      rules.validate(forged.genesis, None, rules.at(forged.genesis), h),
-      Outcome.Invalid(
-        HeaderError.Structure(xyz.kd5ujc.scarab.ledger.HeaderStructureProblem.MissingByronLedger)
+    def judged(h: Header) = rules.validate(state, Some(tip), rules.at(state), h)
+    val bound = tip.slot + 1 + ForgedChain.geometry.stabilityWindow.toBigInt
+    Vector(false, true).foreach { boundary =>
+      Vector(tip.slot + 1, bound - 1).foreach(slot =>
+        judged(byron(boundary, slot, tip.blockNo + 1)) match
+          case Outcome.Invalid(
+                HeaderError.Envelope(EnvelopeError.WrongEra(Era.Byron, expected, _, _))
+              ) =>
+            assertNotEquals(expected, Era.Byron)
+          case other => fail(s"slot $slot: $other")
       )
-    )
+      assertEquals(
+        judged(byron(boundary, tip.slot + 1, tip.blockNo)),
+        Outcome.Invalid(
+          HeaderError.Structure(HeaderStructureProblem.BlockNumber(tip.blockNo, tip.blockNo + 1))
+        )
+      )
+      judged(byron(boundary, bound, tip.blockNo)) match
+        case Outcome.Later(_) => ()
+        case other            => fail(s"at the bound: $other")
+    }
   }
 
   private lazy val crossing: ForgedChain =

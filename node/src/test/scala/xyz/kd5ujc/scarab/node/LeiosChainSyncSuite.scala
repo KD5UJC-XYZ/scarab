@@ -84,7 +84,6 @@ class LeiosChainSyncSuite extends FailsOnUncaught:
       ),
       None,
       None,
-      None,
       bound
     )
 

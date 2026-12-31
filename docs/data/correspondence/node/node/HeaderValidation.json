@@ -34,27 +34,6 @@
   "object node.Praos2Headers": null
  },
  "entries": {
-  "def node.Praos2Headers#byronRange": {
-   "class": "Mirror",
-   "digest": "0e2bdc4ad629e3ea",
-   "evidence": [
-    "DijkstraHeaderRulesSuite"
-   ],
-   "note": "The header checks exercise the forecast horizon and hard-fork era against recorded accepted headers, with local boundary and next-slot maximum cases.",
-   "structure": "differs",
-   "upstream": [
-    {
-     "file": "ouroboros-consensus-cardano/src/ouroboros-consensus-cardano/Ouroboros/Consensus/Cardano/CanHardFork.hs",
-     "lines": [
-      428,
-      487
-     ],
-     "repository": "IntersectMBO/ouroboros-consensus",
-     "revision": "d6856cd1ef9bf303cd73798f5aff6032f555c5d6",
-     "symbol": "crossEraForecastByronToShelleyWrapper"
-    }
-   ]
-  },
   "def node.Praos2Headers#inRange": {
    "class": "Mirror",
    "digest": "72dbb55ed4b131a4",
@@ -106,7 +85,7 @@
   },
   "def node.Praos2Headers#leiosViewFromByron": {
    "class": "Mirror",
-   "digest": "f4c17261fa2ee448",
+   "digest": "96a618db57b08d1f",
    "note": "Read the Leios part of the slot’s immutable ledger forecast. A forecastable non-Leios era gives no Leios view, distinct from being outside the forecast range.",
    "structure": "same",
    "upstream": [
@@ -161,5 +140,13 @@
    ]
   }
  },
+ "glue": [
+  {
+   "definitions": [
+    "def node.ShelleyHeaderForecast#refuseByron"
+   ],
+   "reason": "calls ShelleyHeaderRules.refuseByron with the anchor's geometry"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/HeaderValidation.scala"
 }

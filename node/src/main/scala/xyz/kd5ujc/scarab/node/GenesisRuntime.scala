@@ -136,7 +136,7 @@ final class GenesisRuntime[F[_]: Async] private (
             val offset = state.flatMap {
               case _: NodeHeaderState.Byron =>
                 Some(history.byron.slotLengthMillis * slot.value)
-              case NodeHeaderState.Shelley(_, _, firstEpoch, _, _, _) =>
+              case NodeHeaderState.Shelley(_, _, firstEpoch, _, _) =>
                 if !history.byron.derived then Some(history.slotOffsetMillis(slot.value))
                 else firstEpoch.map(epoch => history.resolved(epoch).slotOffsetMillis(slot.value))
             }
@@ -303,8 +303,9 @@ final class GenesisRuntime[F[_]: Async] private (
                               installed.entries.lastOption
                                 .map(_.header.blockNo)
                                 .orElse(installed.baseState.flatMap {
-                                  case NodeHeaderState.Byron(_, _, _, blockNo) => blockNo
-                                  case NodeHeaderState.Shelley(_, previous, _, _, _, _) =>
+                                  case NodeHeaderState.Byron(_, _, previous) =>
+                                    previous.map(_.blockNo)
+                                  case NodeHeaderState.Shelley(_, previous, _, _, _) =>
                                     previous.map(_.blockNo)
                                 })
                                 .orElse {

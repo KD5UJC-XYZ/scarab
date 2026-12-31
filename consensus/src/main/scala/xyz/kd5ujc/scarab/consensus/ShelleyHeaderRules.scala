@@ -6,6 +6,7 @@ import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
 import xyz.kd5ujc.scarab.ledger.state.EraTag
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** The header rules of the eras before Dijkstra, and of Dijkstra in a build that does not run
   * Praos2 for it, from any ledger that gives a forecast ([[LedgerForecast]]). Parameters and
@@ -50,12 +51,7 @@ object ShelleyHeaderRules:
       HeaderRules.Prepared.Invalid(
         HeaderError.Structure(HeaderStructureProblem.EpochPrecedes(epoch, ledgerEpoch))
       )
-    else if h.slot >= forecastLimit.getOrElse(
-        tip.fold(geometry.stabilityWindow.toBigInt)(t =>
-          t.slot + 1 + geometry.stabilityWindow.toBigInt
-        )
-      )
-    then
+    else if h.slot >= forecastLimit.getOrElse(bound(tip, geometry)) then
       HeaderRules.Prepared.Unknown(
         HeaderRules.ForecastReason.Horizon(h.slot, tipSlot)
       )
@@ -72,11 +68,7 @@ object ShelleyHeaderRules:
       // the translated ledger of a Byron anchor is already the one era its forecast may enter
       val expected =
         if forecastLimit.isDefined then anchorEra
-        else
-          cfg.forks.forecastEra(geometry.k)(
-            Hfc.Pending(anchorEra, ledgerEpoch, ledger.definiteUpdateMajor, afterVoting),
-            epoch
-          )
+        else forecastEra(ledger, afterVoting, epoch, cfg)
       val envelope =
         cfg.forks
           .check(
@@ -147,4 +139,59 @@ object ShelleyHeaderRules:
               }
           }
         HeaderRules.outcome(checked)
+      )
+
+  /** The exclusive bound of the forecast of a ledger in a Shelley-based era with this tip. */
+  private def bound(tip: Option[BlockRef], geometry: EpochGeometry): BigInt =
+    tip.fold(BigInt(0))(_.slot + 1) + geometry.stabilityWindow.toBigInt
+
+  private def forecastEra[E <: EraTag](
+      ledger: LedgerForecast[E],
+      afterVoting: Long,
+      epoch: BigInt,
+      cfg: PraosConfig
+  ): Era =
+    cfg.forks.forecastEra(cfg.geometry.k)(
+      Hfc.Pending(
+        EraNes.eraOf(ledger.era),
+        ledger.epoch.toBigInt,
+        ledger.definiteUpdateMajor,
+        afterVoting
+      ),
+      epoch
+    )
+
+  /** The answer to a Byron header from a ledger in a Shelley-based era, whose forecast never
+    * reaches back to Byron: no verdict past the forecast, and within it a refusal, by the envelope
+    * of every era or else for the era (`additionalEnvelopeChecks`,
+    * `HardFork/Combinator/Ledger.hs:339-349`, ouroboros-consensus 82ecba32).
+    */
+  def refuseByron[E <: EraTag](
+      ledger: LedgerForecast[E],
+      afterVoting: Long,
+      tip: Option[BlockRef],
+      h: Header.Byron,
+      genericEnvelope: Either[HeaderError, Unit],
+      cfg: PraosConfig,
+      glob: LedgerGlobals
+  ): HeaderRules.Prepared[Nothing] =
+    if h.slot >= bound(tip, cfg.geometry) then
+      HeaderRules.Prepared.Unknown(
+        HeaderRules.ForecastReason.Horizon(h.slot, tip.fold(BigInt(0))(_.slot))
+      )
+    else
+      val epoch = cfg.geometry.epochOf(h.slot)
+      HeaderRules.Prepared.Invalid(
+        genericEnvelope.fold(
+          identity,
+          _ =>
+            HeaderError.Envelope(
+              EnvelopeError.WrongEra(
+                Era.Byron,
+                forecastEra(ledger, afterVoting, epoch, cfg),
+                epoch,
+                ledger.forecastParams(Globals(glob, cfg.geometry), h.slot).protocolMajor
+              )
+            )
+        )
       )

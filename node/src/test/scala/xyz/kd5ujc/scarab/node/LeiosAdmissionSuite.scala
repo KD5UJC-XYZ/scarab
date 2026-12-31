@@ -392,7 +392,6 @@ object LeiosAdmissionSuite:
     NodeHeaderState.Byron(
       PBftState.empty,
       ProtocolState.initial(Era.Conway, setup.identity.shelleyGenesis),
-      None,
       None
     )
 

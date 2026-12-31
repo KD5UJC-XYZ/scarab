@@ -366,12 +366,21 @@ Two further corrections:
 A header state read from a ledger state does not name its parent, in any era, so the rules take the anchor's. That
 is a defect of the node of its own, not of stage 2, and is corrected first in a pull request of its own.
 
+**As built (the corrections).** `ByronForecast` in `consensus` holds the table of the three views, and every header under a
+Byron anchor goes through it: the range, `HeaderEnvelope`, the era, then Byron's or Shelley's rules. The envelope takes the
+kind of the parent (`HeaderEnvelope.Parent`), so a boundary block after a Shelley parent has the next number.
+`ShelleyHeaderRules.refuseByron` answers a Byron header under a Shelley anchor. `NodeHeaderState` keeps nothing of a ledger, and its Byron
+case names the parent by one `BlockRef`. The other homes of the envelope's rule do not change: the engine gives a
+Shelley parent always, and the chain of recent blocks, the imports and the finality oracle hold blocks already judged, whose
+order they check alone. The length of the Byron epoch for a chain that starts in Shelley is not corrected here: it changes
+the decoder's input, and is a pull request of its own.
+
 **The move.** No behaviour changes after the corrections, and `node` calls the code at its new place:
 
 | From `node` | To `consensus` |
 |---|---|
 | `validateByron`'s bound, envelope, era and PBFT check | A new `ByronHeaderRules`, from a `ByronLedgerState` |
-| `enterShelleyEra`, and the later Shelley headers of a Byron anchor | The same object, over `ShelleyHeaderRules` with a `LedgerForecast[Shelley]` made of `FromByron` |
+| `enterShelley`, every Shelley header of a Byron anchor | The same object, over `ShelleyHeaderRules` with a `LedgerForecast[Shelley]` made of `FromByron` |
 | `NodeRules.entry` and its `Entry`, which also serve the block rules | `ShelleyEntry`, from the two things it reads of a `ByronState`: the learned epoch and the ledger |
 
 **Stays in `node`**: `NodeHeaderState` and `NodeHeaderRules`, which choose the rule and read the node's state, and
@@ -409,7 +418,7 @@ branches can learn different first Shelley epochs, which is why the epoch is the
 |---|---|---|
 | `fixtures/chain-dep`: all 789 headers from Origin on one selection | All valid, and the state equal to the reference's at the 43 recorded points, which are all Shelley or later: the PBFT states have no recorded answer | the reference, 11.1.3 |
 | The Byron headers of `fixtures/preprod` and `fixtures/eras`, and preprod's first Shelley headers | All valid, with the node's states | the headers: the public network and the reference; the states: a regression check |
-| Headers of both eras at F, B and S and one slot before each, with B before and after S, at Origin and after a boundary block that follows a signed one, the end known and not | The table's era and bound; at the header gate, with a preferred and a not preferred candidate | the source |
+| Headers of both eras at F, B and S and one slot before each, with B before and after S, at Origin, the end known and not | The table's era and bound. After a boundary block nothing more is tested: the forecast is not given the PBFT state, so the last signed slot cannot enter it. What the header gate does where there is no forecast, with a preferred and a not preferred candidate, does not depend on the era, and `GenesisHeaderGateSuite` has it | the source |
 | Byron main headers signed again with one part wrong, then two at once | The failure, and the order signature, last signed slot, delegate, threshold (`Protocol/PBFT.hs:333-363`). The last signed slot is tested at the rule: the envelope refuses first | the source |
 | A Shelley parent with an anchor that moved back into Byron | Shelley headers: the view that anchor gives, or none. Byron headers: the envelope's failure, or no verdict as the anchor is behind the parent | the source |
 | A rollback from Shelley into Byron, and another branch taken | The state and learned epoch of a replay of that branch alone | the engine |

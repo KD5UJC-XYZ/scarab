@@ -101,7 +101,7 @@
   },
   "def node.NodeHeaderRules.certRbInfo": {
    "class": "Gap",
-   "digest": "72d26638a9f06dcc",
+   "digest": "d349d1af96e52956",
    "note": "certRbInfo as validating a header computes it, with the view the header was validated against, as checkValid passes it. Its result differs from the reference's for a Dijkstra view the node could not make (LeiosView.Unknown): Unrevealed, so that the block's certificate goes to the backstop, where the reference's SNothing makes chain selection refuse the block as LeiosCertWithoutCommittee. Refusing a block for the node's own missing view would be a refusal the reference does not make for that reason. Every other input gives the reference's result. Whether the header claims a certificate (getContainsLeiosCert of its validateView, HeaderValidation.hs 657-658) is what the header's validation read of the header it decoded, kept in the header state it left: the header is not decoded again.",
    "record": "https://github.com/KD5UJC-XYZ/scarab/issues/1589",
    "structure": "differs",

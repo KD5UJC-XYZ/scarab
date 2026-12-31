@@ -2,7 +2,7 @@
  "entries": {
   "def consensus.ShelleyHeaderRules.prepare": {
    "class": "Gap",
-   "digest": "99a721476423185b",
+   "digest": "461890d70a1315ce",
    "evidence": [
     "GenesisHeaderRulesSuite"
    ],
@@ -39,6 +39,37 @@
      "repository": "IntersectMBO/ouroboros-consensus",
      "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
      "symbol": "ledgerViewForecastAt"
+    }
+   ]
+  },
+  "def consensus.ShelleyHeaderRules.refuseByron": {
+   "class": "Mirror",
+   "digest": "56f17137470feb08",
+   "evidence": [
+    "HeaderRulesSuite"
+   ],
+   "note": "A Byron header under a ledger of a Shelley-based era: the forecast's range, the envelope of every era, then the mismatch of the eras, which always holds, as no forecast goes back to Byron",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HeaderValidation.hs",
+     "lines": [
+      501,
+      522
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "validateHeader"
+    },
+    {
+     "file": "ouroboros-consensus/src/ouroboros-consensus/Ouroboros/Consensus/HardFork/Combinator/Ledger.hs",
+     "lines": [
+      339,
+      349
+     ],
+     "repository": "IntersectMBO/ouroboros-consensus",
+     "revision": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+     "symbol": "additionalEnvelopeChecks"
     }
    ]
   }

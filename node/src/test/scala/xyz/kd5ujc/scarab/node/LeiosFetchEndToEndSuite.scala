@@ -162,7 +162,6 @@ class LeiosFetchEndToEndSuite extends FailsOnUncaught:
       ),
       None,
       None,
-      None,
       LeiosViews.bounded(Word32.wrap(260000))
     )
 
