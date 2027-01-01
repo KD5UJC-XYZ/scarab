@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.uplc.bls
 
 import cats.data.StateT
 import cats.syntax.all.*
+import java.security.MessageDigest
 import xyz.kd5ujc.scarab.codec.Bytes
 
 /** Why a BLS12-381 builtin refuses its arguments, as the reference tells the cases apart. */
@@ -64,6 +65,7 @@ trait BlsBackend:
       for
         (made, first) <- asked(query).run(Made(shares = true))
         _ <- unchanged(made)
+        _ <- longSumsReused(query, made)
         again <- asked(query).runA(made)
         _ <- Either.cond(
           first == again,
@@ -102,6 +104,82 @@ trait BlsBackend:
         )
       )
     yield ()
+
+  /** A fault if an input of a sum of many points no longer gives what a fresh one does in a Miller
+    * loop or in a second such sum: a library may keep a form of a point that only these read. Each
+    * of the two is the first to read the inputs after a replay of its own, since another operation
+    * could make that form anew.
+    */
+  private def longSumsReused(query: BlsQuery, made: Made): Result[Unit] =
+    def replayed: Result[Made] = asked(query).runS(Made(shares = true))
+    def same(what: String, equal: Result[Boolean]): Result[Unit] =
+      equal.flatMap(Either.cond(_, (), BlsFault(s"$what was changed by the sum that took it")))
+    val sums1 = longSums(made.points1)
+    val sums2 = longSums(made.points2)
+    (for
+      other1 <- g1.hashToGroup(Another, Bytes.empty)
+      other2 <- g2.hashToGroup(Another, Bytes.empty)
+      forLoops <- replayed
+      _ <- sums1.traverse_(ps =>
+        same("a G1 point", looped(ps, forLoops.points1, point1, millerLoop(_, other2)))
+      )
+      _ <- sums2.traverse_(ps =>
+        same("a G2 point", looped(ps, forLoops.points2, point2, millerLoop(other1, _)))
+      )
+      forSums <- replayed
+      _ <- sums1.traverse_(ps =>
+        same("a G1 point", summed(g1, ps, forSums.points1, point1, other1))
+      )
+      _ <- sums2.traverse_(ps =>
+        same("a G2 point", summed(g2, ps, forSums.points2, point2, other2))
+      )
+    yield ()).unlessA(sums1.isEmpty && sums2.isEmpty)
+
+  /** The distinct inputs of each sum of many points. */
+  private def longSums[P](points: Map[PointExpr, P]): Vector[Vector[PointExpr]] =
+    points.keys.toVector.collect {
+      case PointExpr.MultiScalarMul(_, ps) if ps.sizeIs >= BlsBackend.LongSum => ps.distinct
+    }
+
+  private def afresh[P](make: PointExpr => Eval[P])(expr: PointExpr): Result[P] =
+    make(expr).runA(Made(shares = false))
+
+  private def looped[P](
+      inputs: Vector[PointExpr],
+      used: Map[PointExpr, P],
+      make: PointExpr => Eval[P],
+      loop: P => Result[Ml]
+  ): Result[Boolean] =
+    inputs.forallM(e =>
+      for
+        a <- used.get(e).traverse(loop)
+        b <- afresh(make)(e).flatMap(loop)
+        equal <- a.traverse(finalVerify(_, b))
+      yield equal.contains(true)
+    )
+
+  /** The second sum has the inputs and then `other` as often as makes it a sum of many points
+    * whatever the inputs are, infinity among them.
+    */
+  private def summed[P](
+      group: BlsGroup[P],
+      inputs: Vector[PointExpr],
+      used: Map[PointExpr, P],
+      make: PointExpr => Eval[P],
+      other: P
+  ): Result[Boolean] =
+    def sum(ps: Vector[P]): Result[Bytes] =
+      val terms = ps ++ Vector.fill(BlsBackend.LongSum)(other)
+      group.multiScalarMul(terms.indices.toVector.map(scalar), terms).flatMap(group.compress)
+    for
+      a <- sum(inputs.flatMap(used.get))
+      b <- inputs.traverse(afresh(make)).flatMap(sum)
+    yield a == b
+
+  /** Scalars of full size in no simple relation, so that two changed points do not cancel out. */
+  private def scalar(i: Int): BigInt =
+    val digest = MessageDigest.getInstance("SHA-256").digest(s"scalar $i".getBytes("US-ASCII"))
+    BigInt(1, digest).mod(BlsCurve.R)
 
   /** The message whose hash is the other point of [[unchanged]]; no case hashes it. */
   private val Another: Bytes = Bytes.wrap("another point".getBytes("US-ASCII"))
@@ -178,3 +256,7 @@ trait BlsBackend:
     once(_.loops.get(expr), (m, l) => m.copy(loops = m.loops.updated(expr, l)))(expr match
       case MillerExpr.Loop(a, b) => taking(point1(a), point2(b))(millerLoop)
       case MillerExpr.Mul(a, b)  => taking(miller(a), miller(b))(mulMlResult))
+
+object BlsBackend:
+  /** The points from which blst sums with buckets. */
+  val LongSum: Int = 32
