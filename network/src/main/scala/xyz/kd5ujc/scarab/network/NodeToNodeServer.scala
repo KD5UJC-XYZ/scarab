@@ -20,11 +20,11 @@ import scala.concurrent.duration.*
   *   The peers we tell others about, when the connection agrees to peer sharing; none answers every
   *   request with an empty list.
   * @param leiosFetch
-  *   The answers of the LeiosFetch server, which runs where the bundle is the Leios build's
-  *   ([[HotBundle.Leios]]): the node's endorser-block store.
+  *   The answers of the LeiosFetch server, which runs where the bundle carries the protocol
+  *   ([[HotBundle.protocols]]): the node's endorser-block store.
   * @param leiosNotify
-  *   The replies of each run of the LeiosNotify server, which runs where the bundle is the Leios
-  *   build's: the node's relay of endorser-block announcements and offers; none answers no request
+  *   The replies of each run of the LeiosNotify server, which runs where the bundle carries the
+  *   protocol: the node's relay of endorser-block announcements and offers; none answers no request
   *   ([[LeiosNotifyServer.silent]]).
   * @param diffusion
   *   Where the servers tell of the headers they announce, the blocks they send and the transactions
@@ -107,6 +107,12 @@ object NodeToNodeServer:
   ): Set[Int] =
     application(peerSharing).toSortedSet ++ bundle.protocols
 
+  /** The mini-protocols this side may open after the handshake: the bundle's are those it initiates
+    * ([[HotBundle.initiated]]).
+    */
+  private[network] def initiatorProtocols(peerSharing: Boolean, bundle: HotBundle): Set[Int] =
+    application(peerSharing).toSortedSet ++ bundle.initiated
+
   /** The temperature of a responder's mini-protocol in the reference's bundle (`TemperatureBundle`,
     * cardano-diffusion `NodeToNode.hs` 252-325, ouroboros-network `c5117705`): ChainSync,
     * BlockFetch and TxSubmission2 are hot; KeepAlive and PeerSharing established; none is warm.
@@ -179,7 +185,10 @@ object NodeToNodeServer:
         .void
     for
       _ <- Resource.eval(
-        mux.installApplication(if initiators then installed else Set.empty, installed)
+        mux.installApplication(
+          if initiators then initiatorProtocols(peerSharing, settings.bundle) else Set.empty,
+          installed
+        )
       )
       started <- Resource.eval(SignallingRef.of[F, Long](0L))
       chainSync <- channel(Protocols.ChainSync)
@@ -229,7 +238,7 @@ object NodeToNodeServer:
       // `NodeToNode.hs` 1891-1909 and 2081-2089 at ouroboros-consensus 2416493b), each run with
       // replies of its own (`hLeiosNotifyServer`)
       _ <- Option
-        .when(settings.bundle == HotBundle.Leios)(
+        .when(settings.bundle.protocols(Protocols.LeiosNotify))(
           handlers.leiosNotify.getOrElse(Resource.eval(LeiosNotifyServer.silent[F]()))
         )
         .traverse_ { replies =>
@@ -244,7 +253,7 @@ object NodeToNodeServer:
       // the Leios build's LeiosFetch server, hot and started on demand (`aLeiosFetchServer`,
       // `NodeToNode.hs` 1937-1951 and 2090-2098 at ouroboros-consensus 2416493b)
       _ <- handlers.leiosFetch
-        .filter(_ => settings.bundle == HotBundle.Leios)
+        .filter(_ => settings.bundle.protocols(Protocols.LeiosFetch))
         .traverse_ { handler =>
           channel(Protocols.LeiosFetch).flatMap { fetch =>
             guarded("leios-fetch", Protocols.LeiosFetch)(

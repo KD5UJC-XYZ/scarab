@@ -23,20 +23,37 @@ enum HotBundle derives CanEqual:
     */
   case LeiosUnwired
 
-  /** The mini-protocols this build adds, each in both directions. */
+  /** The Leios build's versions and handshake with LeiosNotify and LeiosFetch answered and never
+    * opened: for a network of that build's eras on which this node starts no Leios conversation,
+    * while a peer that starts one is served as a node with nothing to notify and no endorser block
+    * serves it. The reference registers both protocols, each with its responder, on every
+    * connection of a version that has them (`leiosProtocols`, ouroboros-consensus e77b540d
+    * `Ouroboros/Consensus/Network/NodeToNode.hs:1693-1713`); Dingo answers them whether or not it
+    * initiates them (dingo 2bb38d9 `ouroboros/ouroboros.go`, `leiosConnOpts`).
+    */
+  case LeiosAnswering
+
+  /** The mini-protocols this build adds to a connection: those its multiplexer carries and its
+    * responders answer.
+    */
   def protocols: Set[Int] = this match
     case Release | LeiosUnwired => Set.empty
-    case Leios                  => Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
+    case Leios | LeiosAnswering => Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
+
+  /** Those of [[protocols]] this side opens as initiator. */
+  def initiated: Set[Int] = this match
+    case Leios                                   => protocols
+    case Release | LeiosUnwired | LeiosAnswering => Set.empty
 
   /** The node-to-node versions this build's network knows ([[NtnVersionTable]]). */
   def versions: NtnVersionTable = this match
-    case Release              => NtnVersionTable.Release
-    case Leios | LeiosUnwired => NtnVersionTable.Leios
+    case Release                               => NtnVersionTable.Release
+    case Leios | LeiosUnwired | LeiosAnswering => NtnVersionTable.Leios
 
   /** The handshake of this build's node-to-node connections: its version table's suite. */
   def suite: Handshake.Suite = this match
-    case Release              => Handshake.Suite.NodeToNode
-    case Leios | LeiosUnwired => Handshake.Suite.LeiosNodeToNode
+    case Release                               => Handshake.Suite.NodeToNode
+    case Leios | LeiosUnwired | LeiosAnswering => Handshake.Suite.LeiosNodeToNode
 
 /** The LeiosFetch client of one hot activation (`aLeiosFetchClient`, `NodeToNode.hs` 1911-1935 at
   * 2416493b): it runs over its channel until the governor tells the hot protocols to stop, which it

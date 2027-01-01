@@ -253,7 +253,7 @@ class MainArgsSuite extends munit.FunSuite:
     }
   }
 
-  test("--leios-wire defaults to all, takes none, and refuses other values") {
+  test("--leios-wire defaults to all, takes none and answer, and refuses other values") {
     assertEquals(Main.parse(base).map(_.leiosWire), Right(LeiosWire.All))
     assertEquals(
       Main.parse(base ++ List("--leios-wire", "all")).map(_.leiosWire),
@@ -267,7 +267,11 @@ class MainArgsSuite extends munit.FunSuite:
       Main.parse("run" :: base.drop(1) ++ List("--leios-wire", "none")).map(_.leiosWire),
       Right(LeiosWire.Absent)
     )
-    List("off", "None", "").foreach { value =>
+    assertEquals(
+      Main.parse(base ++ List("--leios-wire", "answer")).map(_.leiosWire),
+      Right(LeiosWire.Answer)
+    )
+    List("off", "None", "Answer", "").foreach { value =>
       assert(
         Main.parse(base ++ List("--leios-wire", value)) match {
           case Left(

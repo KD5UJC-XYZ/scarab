@@ -89,6 +89,15 @@ class PqForgedHeaderSuite extends FunSuite:
       DijkstraHeadersOf(setting(PqOpCerts.Reused), LeiosWire.Absent),
       Forger.DijkstraHeaders(PqOpCerts.Reused, WithLeiosData, BeforeSigning)
     )
+    // a node that only answers the Leios protocols forges as one that runs neither
+    assertEquals(
+      DijkstraHeadersOf(setting(PqOpCerts.Reused), LeiosWire.Answer),
+      DijkstraHeadersOf(setting(PqOpCerts.Reused), LeiosWire.Absent)
+    )
+    assertEquals(
+      DijkstraHeadersOf(PqCrypto.Disabled, LeiosWire.Answer),
+      Forger.DijkstraHeaders.Reference
+    )
     assertEquals(
       DijkstraHeadersOf(setting(PqOpCerts.Reused), LeiosWire.All),
       Forger.DijkstraHeaders(PqOpCerts.Reused, Always, BeforeSigning)

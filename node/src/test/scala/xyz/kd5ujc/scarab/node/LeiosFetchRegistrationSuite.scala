@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.consensus.leios.EbBounds
 import cats.data.NonEmptyVector
-import cats.effect.{IO, Outcome, Resource}
+import cats.effect.{Deferred, IO, Outcome, Resource}
 import cats.effect.testkit.TestControl
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -34,6 +34,7 @@ import xyz.kd5ujc.scarab.network.{
   MuxChannel,
   NetworkError,
   NodeToNode,
+  NodeToNodeConnection,
   NodeToNodeServer,
   Peers,
   Protocols,
@@ -49,11 +50,16 @@ import xyz.kd5ujc.scarab.protocol.{
   HfcHeader,
   IncrementalDecoder,
   LeiosFetch,
+  LeiosFetchRefusal,
   LeiosNotify,
   LeiosWireError,
   ProtocolError,
+  TxBitmaps,
   TxSubmission2Fixtures
 }
+import xyz.kd5ujc.scarab.protocol.LeiosWord.{Word16, Word64}
+import xyz.kd5ujc.scarab.crypto.bls.{SeatId, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.BlsFixtures
 import xyz.kd5ujc.scarab.storage.{LeiosEb, LeiosStoreLocks, LeiosStoreSuite, RocksLeiosStore}
 
 import Peers.*
@@ -64,7 +70,9 @@ import Peers.*
   * closure from another's store server through the registered protocols, so the first node's store
   * completes the closure; the LeiosNotify server, with nothing to notify it, holds a peer's
   * requests and answers its quit, so the peer can demote the connection and promote it again; and a
-  * release build's connection carries no Leios protocol.
+  * release build's connection carries no Leios protocol. A node that answers the Leios protocols
+  * without opening them ([[HotBundle.LeiosAnswering]]) serves a peer that opens either, beside
+  * ChainSync and BlockFetch on the same connection.
   */
 class LeiosFetchRegistrationSuite extends FailsOnUncaught:
   import LeiosStoreSuite.{ok, allowing, word32, slot, tx}
@@ -412,11 +420,11 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
   /** A Leios build's server over `b`, and our side over `a`, its LeiosNotify channel given to
     * `use`, with how the server's side of the connection ended.
     */
-  private def notifying[A](a: Bearer[IO], b: Bearer[IO])(
+  private def notifying[A](a: Bearer[IO], b: Bearer[IO], serving: HotBundle = HotBundle.Leios)(
       use: (NotifyClient, IO[ConnectionEnd]) => IO[A]
   )(using Net): IO[A] =
     Served
-      .accept(b, magic, handlers(None), NodeToNodeServer.Settings(bundle = HotBundle.Leios))
+      .accept(b, magic, handlers(None), NodeToNodeServer.Settings(bundle = serving))
       .background
       .use(end =>
         NodeToNode
@@ -546,4 +554,314 @@ class LeiosFetchRegistrationSuite extends FailsOnUncaught:
             ) =>
           assertEquals((protocol, unexpected), (Protocols.LeiosFetch, Protocols.LeiosFetch))
         case other => fail(s"not ended over the unexpected protocol: $other")
+  }
+
+  /** A node that answers the Leios protocols and opens neither over `b`, its LeiosFetch answers
+    * those of `held`; a Leios build's peer over `a`, hot, whose connection and LeiosNotify and
+    * LeiosFetch channels are given to `use`, with how the node's side of the connection ended.
+    */
+  private def answering[A](a: Bearer[IO], b: Bearer[IO], held: RocksLeiosStore[IO])(
+      use: (
+          NodeToNodeConnection[IO, Bytes],
+          MuxChannel[IO],
+          MuxChannel[IO],
+          IO[ConnectionEnd]
+      ) => IO[A]
+  )(using Net): IO[A] =
+    Served
+      .accept(
+        b,
+        magic,
+        handlers(Some(LeiosFetchStoreHandler(held))),
+        NodeToNodeServer.Settings(bundle = HotBundle.LeiosAnswering)
+      )
+      .background
+      .use(end =>
+        NodeToNode
+          .warmOverWithResults[IO, Bytes, Unit](
+            a,
+            magic,
+            ChainSyncFixtures.rawItem,
+            (),
+            NodeToNode.Settings(bundle = HotBundle.Leios)
+          )
+          .flatMap(warm => warm.activate().map(warm -> _))
+          .use((warm, connection) =>
+            (
+              warm.mux.channel(Protocols.LeiosNotify, Mux.Role.Initiator),
+              warm.mux.channel(Protocols.LeiosFetch, Mux.Role.Initiator)
+            ).flatMapN((notify, fetch) => use(connection, notify, fetch, end.flatMap(_.embedNever)))
+          )
+      )
+
+  private def sendFetch(channel: MuxChannel[IO], message: LeiosFetch.Message)(using Net): IO[Unit] =
+    LeiosFetch
+      .encode(message)
+      .fold(e => IO.raiseError(new AssertionError(e.toString)), channel.send)
+
+  private def receiveFetch(channel: MuxChannel[IO], state: LeiosFetch.State)(using
+      Net
+  ): IO[LeiosFetch.Message] =
+    channel.recv(LeiosFetch.MaxEbBytes + 64)(LeiosFetch.incremental(state))
+
+  test(
+    "the answering bundle carries both Leios protocols, opens neither, and shakes hands as its build"
+  ) {
+    val both = Set(Protocols.LeiosNotify, Protocols.LeiosFetch)
+    assertEquals(HotBundle.LeiosAnswering.protocols, both)
+    assertEquals(HotBundle.LeiosAnswering.initiated, Set.empty[Int])
+    assertEquals(HotBundle.Leios.initiated, both)
+    assertEquals(HotBundle.LeiosUnwired.initiated, Set.empty[Int])
+    assertEquals(HotBundle.Release.initiated, Set.empty[Int])
+    assertEquals(HotBundle.LeiosAnswering.versions, HotBundle.Leios.versions)
+    assertEquals(HotBundle.LeiosAnswering.suite, HotBundle.Leios.suite)
+  }
+
+  dirs.test(
+    "an answering node holds a peer's LeiosNotify requests and ends its LeiosFetch, ChainSync and BlockFetch beside them"
+  ) { dir =>
+    store(dir / "held").use { held =>
+      for
+        (a, b) <- Bearer.inMemory[IO](64)
+        outcome <- typed(
+          answering(a, b, held) { (connection, notify, fetch, _) =>
+            val client = NotifyClient(notify)
+            for
+              // the peer opens LeiosNotify first, then LeiosFetch, which it ends at once
+              first <- client.conversation(3)
+              _ <- sendFetch(fetch, LeiosFetch.Message.Done)
+              found <- connection.chainSync.findIntersect(Vector(ChainSync.Point.Origin))
+              body <- connection.blockFetch.requestRange(point(1), point(1))
+              // both again on the same bearer, with requests left held while the others run
+              _ <- sendFetch(fetch, LeiosFetch.Message.Done)
+              _ <- client.send(LeiosNotify.Message.RequestNext).replicateA_(2)
+              again <- connection.chainSync.findIntersect(Vector(ChainSync.Point.Origin))
+              second <- client.send(LeiosNotify.Message.Quit) *>
+                (
+                  client.receive(LeiosNotify.State.Busy).replicateA(2).map(_.toVector),
+                  client.receive(LeiosNotify.State.Quit)
+                ).tupled
+            yield (first, found, body, again, second)
+          }
+        )
+      yield
+        val canceled = LeiosNotify.Message.Canceled
+        val done = LeiosNotify.Message.Done
+        assertEquals(
+          outcome,
+          Right(
+            (
+              (Vector.fill(3)(canceled), done),
+              None,
+              None,
+              None,
+              (Vector.fill(2)(canceled), done)
+            )
+          )
+        )
+    }
+  }
+
+  dirs.test("an answering node serves an endorser block its store holds to a peer that asks") {
+    dir =>
+      val txs = Vector.tabulate(3)(tx)
+      val eb = LeiosStoreSuite.eb(
+        NonEmptyVector.fromVectorUnsafe(txs.map(t => LeiosEb.hashTx(t) -> word32(t.size.toLong)))
+      )
+      val p = EbPoint(slot(10), LeiosEb.hashOf(eb.transactions.toVector))
+      store(dir / "held").use { held =>
+        for
+          _ <- ok(LeiosFetchRig.write(held, p, eb, txs.zipWithIndex.map((t, i) => i -> t)))
+          (a, b) <- Bearer.inMemory[IO](64)
+          served <- typed(
+            answering(a, b, held)((_, _, fetch, _) =>
+              sendFetch(fetch, LeiosFetch.Message.BlockRequest(p)) *>
+                receiveFetch(fetch, LeiosFetch.State.Block)
+            )
+          )
+        yield assertEquals(served, Right(LeiosFetch.Message.Block(eb.encoded)))
+      }
+  }
+
+  dirs.test(
+    "an answering node refuses a LeiosFetch request for what it does not hold, as a Leios node does"
+  ) { dir =>
+    val p = EbPoint(slot(10), LeiosStoreSuite.hash(4))
+    val bitmaps = TxBitmaps(
+      Vector(
+        (
+          Word16.from(BigInt(0)).getOrElse(fail("no window")),
+          Word64.from(BigInt(1)).getOrElse(fail("no mask"))
+        )
+      )
+    )
+    (store(dir / "block"), store(dir / "txs")).tupled.use { (first, second) =>
+      for
+        (a, b) <- Bearer.inMemory[IO](64)
+        block <- typed(
+          answering(a, b, first)((_, _, fetch, end) =>
+            sendFetch(fetch, LeiosFetch.Message.BlockRequest(p)) *> end
+          )
+        )
+        (c, d) <- Bearer.inMemory[IO](64)
+        closure <- typed(
+          answering(c, d, second)((_, _, fetch, end) =>
+            sendFetch(fetch, LeiosFetch.Message.BlockTxsRequest(p, bitmaps)) *> end
+          )
+        )
+      yield
+        assertEquals(
+          block,
+          Right(
+            ConnectionEnd.Failed(
+              NetworkError.LeiosFetchRefused(LeiosFetchRefusal.UnknownBlockRequested(p))
+            )
+          )
+        )
+        closure match
+          case Right(
+                ConnectionEnd.Failed(
+                  NetworkError.LeiosFetchRefused(
+                    LeiosFetchRefusal.UnknownTxsRequested(at, offsets)
+                  )
+                )
+              ) =>
+            assertEquals((at, offsets.size), (p, 1))
+          case other => fail(s"not refused for the transactions it lacks: $other")
+    }
+  }
+
+  dirs.test(
+    "a peer that sends an answering node an announcement, an offer or a vote, a server's messages, ends the connection"
+  ) { dir =>
+    val p = EbPoint(slot(10), LeiosStoreSuite.hash(4))
+    val envelope = HfcHeader
+      .encode(HfcHeader.Dijkstra(announcingHeader.raw))
+      .fold(e => fail(e.toString), identity)
+    // a throwaway key made here
+    val vote = BlsFixtures.right(
+      Vote.sign(
+        BlsFixtures.key(77)._1,
+        BlsFixtures.right(SeatId.fromInt(3)),
+        BlsFixtures.rbHash(9)
+      )
+    )
+    val sent = Vector(
+      LeiosNotify.Message.BlockAnnouncement(envelope),
+      LeiosNotify.Message.BlockOffer(p, word32(11)),
+      LeiosNotify.Message.BlockTxsOffer(p),
+      LeiosNotify.Message.Votes(Vector(vote), Vector(vote.encode))
+    )
+    sent.zipWithIndex
+      .traverse { (message, i) =>
+        store(dir / s"held-$i").use { held =>
+          Bearer.inMemory[IO](64).flatMap { (a, b) =>
+            typed(
+              answering(a, b, held)((_, notify, _, end) =>
+                NotifyClient(notify).send(message) *> end
+              )
+            )
+          }
+        }
+      }
+      .map { ends =>
+        // the server's Idle state admits the client's two messages only: the codec's refusal
+        ends.zip(sent).foreach {
+          case (
+                Right(
+                  ConnectionEnd.Failed(
+                    NetworkError.Decode(
+                      protocol,
+                      ProtocolError.Leios(LeiosWireError.NotAdmitted(_))
+                    )
+                  )
+                ),
+                _
+              ) =>
+            assertEquals(protocol, Protocols.LeiosNotify)
+          case (other, message) =>
+            fail(s"$message did not end the connection as a violation: $other")
+        }
+      }
+  }
+
+  test("a LeiosNotify request beyond the pipelining depth ends an answering node's connection") {
+    for
+      (a, b) <- Bearer.inMemory[IO](64)
+      ended <- typed(
+        notifying(a, b, HotBundle.LeiosAnswering)((client, end) =>
+          client
+            .send(LeiosNotify.Message.RequestNext)
+            .replicateA_(LeiosNotifyServer.PipelineDepth + 1) *> end
+        )
+      )
+    yield assertEquals(
+      ended,
+      Right(
+        ConnectionEnd.Failed(
+          NetworkError.LeiosNotifyExcessiveRequests(LeiosNotifyServer.PipelineDepth)
+        )
+      )
+    )
+  }
+
+  test(
+    "an answering node that dials opens neither Leios protocol and answers its peer's on that connection"
+  ) {
+    for
+      (a, b) <- Bearer.inMemory[IO](64)
+      conversed <- Deferred[
+        IO,
+        Either[NetworkError, (Vector[LeiosNotify.Message], LeiosNotify.Message)]
+      ]
+      // the accepting side is a Leios build's node, which opens LeiosNotify on the duplex
+      // connection the answering node dialled
+      ours <- typed(
+        Served
+          .accept(
+            b,
+            magic,
+            handlers(None),
+            NodeToNodeServer.Settings(bundle = HotBundle.Leios),
+            negotiated = (_, mux) =>
+              typed(
+                mux
+                  .channel(Protocols.LeiosNotify, Mux.Role.Initiator)
+                  .flatMap(NotifyClient(_).conversation(2))
+              ).flatMap(conversed.complete).background.void
+          )
+          .background
+          .surround(
+            NodeToNode
+              .warmOverWithResults[IO, Bytes, Unit](
+                a,
+                magic,
+                ChainSyncFixtures.rawItem,
+                (),
+                NodeToNode.Settings(bundle = HotBundle.LeiosAnswering),
+                serve = Some(handlers(None))
+              )
+              .use(warm =>
+                (
+                  typed(warm.mux.channel(Protocols.LeiosNotify, Mux.Role.Initiator).void),
+                  typed(warm.mux.channel(Protocols.LeiosFetch, Mux.Role.Initiator).void),
+                  conversed.get
+                ).tupled
+              )
+          )
+      )
+    yield
+      def wrongMode(protocol: Int) = Left(
+        NetworkError.IllegalTransition(protocol, NetworkError.RuntimeViolation.WrongModeBit)
+      )
+      assertEquals(
+        ours,
+        Right(
+          (
+            wrongMode(Protocols.LeiosNotify),
+            wrongMode(Protocols.LeiosFetch),
+            Right((Vector.fill(2)(LeiosNotify.Message.Canceled), LeiosNotify.Message.Done))
+          )
+        )
+      )
   }

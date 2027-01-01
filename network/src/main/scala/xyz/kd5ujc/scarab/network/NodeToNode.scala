@@ -484,7 +484,7 @@ object NodeToNode:
         .fold(
           Resource.eval(
             mux.installApplication(
-              NodeToNodeServer.applicationProtocols(agreed.data.peerSharing, settings.bundle),
+              NodeToNodeServer.initiatorProtocols(agreed.data.peerSharing, settings.bundle),
               Set.empty
             )
           )
@@ -565,7 +565,7 @@ object NodeToNode:
         .fold(
           writer.traverse_(_.agreed(handle.dataFlow, Async[F].pure(false))) *> Resource.eval(
             mux.installApplication(
-              NodeToNodeServer.applicationProtocols(agreed.data.peerSharing, settings.bundle),
+              NodeToNodeServer.initiatorProtocols(agreed.data.peerSharing, settings.bundle),
               Set.empty
             )
           ) *> NodeToNodeServer.published(connection, handle).void
