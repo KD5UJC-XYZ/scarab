@@ -752,6 +752,14 @@ pools pp network =
   , both "sub-pool-and-its-retirement" (richSub deposit (certsTxBodyL .~ SSeq.fromList [RegPoolTxCert (poolOf bob SNothing), RetirePoolTxCert (pool bob) (EpochNo 1)])) Accepts
   , both "sub-authorize" (richSubBy [alice, carol] 0 (certsTxBodyL .~ SSeq.singleton (AuthCommitteeHotKeyTxCert (credential carol) (credential bob)))) Accepts
   , both "sub-resign" (richSubBy [alice, carol] 0 (certsTxBodyL .~ SSeq.singleton (ResignCommitteeColdTxCert (credential carol) SNothing))) Accepts
+  , both "delegate-to-a-pool" (withPool 0 (DelegTxCert (credential alice) (DelegStake (pool bob)))) Accepts
+  , both "sub-delegate-to-a-pool" (subWithPool 0 (DelegTxCert (credential alice) (DelegStake (pool bob)))) Accepts
+  , both "delegate-to-a-pool-and-abstain" (withPool 0 (DelegTxCert (credential alice) (DelegStakeVote (pool bob) DRepAlwaysAbstain))) Accepts
+  , both "sub-delegate-to-a-pool-and-abstain" (subWithPool 0 (DelegTxCert (credential alice) (DelegStakeVote (pool bob) DRepAlwaysAbstain))) Accepts
+  , both "register-and-delegate-to-a-pool" (withPool stakeDeposit (RegDepositDelegTxCert (credential bob) (DelegStake (pool bob)) (Coin stakeDeposit))) Accepts
+  , both "sub-register-and-delegate-to-a-pool" (subWithPool stakeDeposit (RegDepositDelegTxCert (credential bob) (DelegStake (pool bob)) (Coin stakeDeposit))) Accepts
+  , both "register-and-delegate-to-a-pool-and-abstain" (withPool stakeDeposit (RegDepositDelegTxCert (credential bob) (DelegStakeVote (pool bob) DRepAlwaysAbstain) (Coin stakeDeposit))) Accepts
+  , both "sub-register-and-delegate-to-a-pool-and-abstain" (subWithPool stakeDeposit (RegDepositDelegTxCert (credential bob) (DelegStakeVote (pool bob) DRepAlwaysAbstain) (Coin stakeDeposit))) Accepts
   , both "sub-proposal" subProposing Accepts
   , both "sub-pool-key-with-the-proof-of-another" (subRegistering (blsKey 7 8)) (Refuses "BlsKeyInvalidProofOfPossession")
   , let (submission', block') = flagged False (failing (blsKey 7 8)) in Case "failing-script-and-the-proof-of-another" submission' block' (Refuses "BlsKeyInvalidProofOfPossession") Accepts
@@ -776,6 +784,9 @@ pools pp network =
     voting voter = votingProceduresTxBodyL .~ VotingProcedures (Map.singleton voter (Map.singleton (GovActionId (txIdTx (preparations network !! 1)) (GovActionIx 0)) (VotingProcedure VoteYes SNothing)))
     subRegistering key = richSub deposit (certsTxBodyL .~ SSeq.singleton (RegPoolTxCert (poolOf bob (SJust key))))
     subProposing = richSub actionDeposit (proposalProceduresTxBodyL .~ OSet.singleton (info network actionDeposit alice))
+    -- a certificate after the registration of the pool it names
+    withPool more cert = resigned [bob] (rich network 10 (deposit + more) (certsTxBodyL .~ SSeq.fromList [RegPoolTxCert (poolOf bob SNothing), cert]))
+    subWithPool more cert = richSub (deposit + more) (certsTxBodyL .~ SSeq.fromList [RegPoolTxCert (poolOf bob SNothing), cert])
     richSub = richSubBy [alice, bob]
     richSubBy keys more change =
       rich network 10 more $

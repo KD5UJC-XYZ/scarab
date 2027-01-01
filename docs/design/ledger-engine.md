@@ -490,7 +490,7 @@ Provider failures and this build's limits have no reference case; `ByronEngineOu
 
 **As built.**
 
-- The oracle has 230 cases on two states, run on the ledgers of both builds ([fixture](../../fixtures/reference/dijkstra-mempool/README.md)).
+- The oracle has 238 cases on two states, run on the ledgers of both builds ([fixture](../../fixtures/reference/dijkstra-mempool/README.md)).
   `DijkstraEngineReferenceSuite` compares both entries with every one: the kind of the answer, the encoded failures in order, the script flag and the whole state after.
   Two things are left out of the encoded failures: the text of a failed V4 script, of which the cause is compared, and in a past-horizon text the
   hash that cabal gives a package, which differs between any two builds.

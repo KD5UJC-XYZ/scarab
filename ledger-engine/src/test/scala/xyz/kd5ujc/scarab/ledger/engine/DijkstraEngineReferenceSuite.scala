@@ -170,7 +170,7 @@ class DijkstraEngineReferenceSuite extends FunSuite:
         flag: Case => IsPhase2Valid
     ): Unit =
       test(s"${of.build.name}: $entry") {
-        assertEquals(of.groups.map(_.cases.size), Vector(226, 4))
+        assertEquals(of.groups.map(_.cases.size), Vector(234, 4))
         val differing = for
           group <- of.groups
           c <- group.cases
