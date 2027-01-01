@@ -4,6 +4,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -11,14 +12,33 @@ from publication_common import GitHub, canonical, load_json, require
 from publication_policy import approved_already, environment_snapshot
 
 
+JDK = re.compile(r'^FROM eclipse-temurin@sha256:[0-9a-f]{64}$', re.MULTILINE)
+
+
+def verifier_dockerfile(trusted, released):
+    """The trusted recipe of the verifier's image on the JDK that the release was built with, the only one its JAR runs on.
+    Of the release's own recipe only that digest counts, and only of the official JDK image."""
+    for recipe in (trusted, released):
+        require(len(re.findall(r'^\s*FROM\b', recipe, re.MULTILINE | re.IGNORECASE)) == len(JDK.findall(recipe)) == 1,
+                'a JDK image recipe has another base than one pinned eclipse-temurin image')
+    return JDK.sub(JDK.search(released).group(), trusted)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['preflight', 'reserve', 'stage', 'publish', 'finalize', 'prepare', 'verify-staged', 'verify-public', 'select-candidate', 'approved-audit', 'authorize'])
+    parser.add_argument('operation', choices=['preflight', 'reserve', 'stage', 'publish', 'finalize', 'prepare', 'verify-staged', 'verify-public', 'select-candidate', 'approved-audit', 'authorize',
+                                              'verifier-dockerfile'])
     args = parser.parse_args()
     temporary = Path(os.environ['RUNNER_TEMP'])
     common = ['--source', os.environ['RELEASE_SOURCE'], '--tag', os.environ['RELEASE_TAG'],
               '--channel', os.environ['RELEASE_CHANNEL']]
     candidate = temporary / 'candidate'
+    if args.operation == 'verifier-dockerfile':
+        path = 'docker/jdk.Dockerfile'
+        released = subprocess.run(['git', 'show', os.environ['RELEASE_SOURCE'] + ':' + path], check=True, capture_output=True,
+                                  text=True).stdout
+        (temporary / 'jdk.Dockerfile').write_text(verifier_dockerfile(Path(path).read_text(), released))
+        return
     if args.operation == 'authorize':
         import publication_authority
         github = GitHub(os.environ['GITHUB_REPOSITORY'], os.environ.get('GH_TOKEN'))

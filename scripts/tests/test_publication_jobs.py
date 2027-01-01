@@ -117,5 +117,23 @@ class ToolsTest(unittest.TestCase):
             self.assertTrue((Path(command[command.index("--tools") + 1]) / "oras").is_file())
 
 
+class VerifierImageTest(unittest.TestCase):
+    OLD, NEW = ("FROM eclipse-temurin@sha256:" + digit * 64 for digit in "12")
+
+    def test_the_release_gives_its_jdk_and_nothing_else(self):
+        made = publication_job.verifier_dockerfile(f"# main\n{self.NEW}\nRUN trusted\n", f"{self.OLD}\nRUN other\n")
+        self.assertEqual(made, f"# main\n{self.OLD}\nRUN trusted\n")
+
+    def test_another_base_is_refused(self):
+        for released in ("FROM elsewhere/eclipse-temurin@sha256:" + "1" * 64, "FROM eclipse-temurin:25", self.OLD + " AS x", "",
+                         f"{self.OLD}\nFROM scratch\n", f"{self.OLD}\n from scratch\n", f"{self.OLD}\n{self.NEW}\n"):
+            with self.subTest(released), self.assertRaisesRegex(ValueError, "another base"):
+                publication_job.verifier_dockerfile(self.NEW, released)
+
+    def test_this_repository_s_recipe_is_one(self):
+        recipe = (Path(__file__).resolve().parents[2] / "docker/jdk.Dockerfile").read_text(encoding="utf-8")
+        self.assertEqual(publication_job.verifier_dockerfile(recipe, recipe), recipe)
+
+
 if __name__ == "__main__":
     unittest.main()

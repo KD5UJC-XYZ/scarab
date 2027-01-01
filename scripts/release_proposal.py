@@ -103,6 +103,12 @@ def require_successor(repo, receipt, held):
             + (", ".join(lost) or "its source is older"))
 
 
+def fetch_missing(repo, commit):
+    """Bring this clone's copies of GitHub's branches up to date when `commit` was merged after they were made."""
+    if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode != 0:
+        fragments.git(repo, "fetch", "--quiet", "origin")
+
+
 def released(repo, tip, main, dev):
     """What the head of a release branch releases: `(commit, receipt, new)`, `new` being whether its last merge brought it.
 

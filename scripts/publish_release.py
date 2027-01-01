@@ -28,9 +28,10 @@ def execute(args):
         require(os.environ.get('GITHUB_REF') == 'refs/heads/main'
                 and os.environ.get('GITHUB_SHA') == args.trusted_source, 'reservation must run from trusted main')
         # Exact-cut notes and their reviewed planning baseline must be authenticated before tag creation.
-        from release_proposal import load_proposal, released
+        from release_proposal import fetch_missing, load_proposal, released
         proposal = load_proposal(Path.cwd(), args.source)
         tip = github.get('/git/ref/heads/release/' + args.channel)['object']['sha']
+        fetch_missing(Path.cwd(), tip)
         require(released(Path.cwd(), tip, args.trusted_source, 'refs/remotes/origin/dev')[0] == args.source, 'the release branch releases another commit')
         require(proposal['receipt']['version'] == args.tag[1:], 'proposal and requested authoritative tag differ')
         baseline = proposal['receipt']['authority']

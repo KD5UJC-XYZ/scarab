@@ -215,6 +215,15 @@ class PromotionTests(unittest.TestCase):
         cut = merge('release/alpha', earlier, main)
         self.assertEqual(verifier.load_proposal(self.repo, cut)['receipt']['version'], '0.2.0-alpha.0')
 
+    def test_a_commit_merged_after_the_clone_is_fetched_with_its_branches(self):
+        fx = self.fixture
+        with tempfile.TemporaryDirectory() as scratch:
+            clone = Path(scratch) / 'clone'
+            subprocess.run(['git', 'clone', '-q', str(self.repo), str(clone)], check=True)
+            merged = fx.commit({'docs/later.md': 'later\n'})
+            verifier.fetch_missing(clone, merged)
+            self.assertEqual(fragments.git(clone, 'rev-parse', 'refs/remotes/origin/dev').decode().strip(), merged)
+
     def test_a_proposal_behind_a_change_and_its_revert_is_refused(self):
         fx = self.fixture
         fx.git('checkout', '-q', '-B', 'behind', self.main)
