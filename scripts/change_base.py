@@ -47,12 +47,14 @@ def is_release(environment: Mapping[str, str]) -> bool:
 
 
 def release_base(root: Path) -> str | NoBase:
-    """What a release shares with `main`. So one that brings only commits of `main` changes nothing, as each was compared
-    with its own base before, and an urgent fix is compared with the snapshot that its branch started from."""
-    head = "HEAD^2" if git(root, "rev-parse", "--verify", "--quiet", "HEAD^2").returncode == 0 else "HEAD"
-    found = git(root, "merge-base", head, "refs/remotes/origin/main")
-    return found.stdout.strip() if found.returncode == 0 else NoBase(
-        "origin/main is not in this checkout: check out the whole history", missing=True)
+    """What a release shares with `main`, if it brings commits of `main`: each was compared with its own base before, so a
+    release of nothing else changes nothing. An urgent fix brings none and is compared with the release branch."""
+    branch = git(root, "rev-parse", "--verify", "--quiet", "HEAD^1")
+    shared = [git(root, "merge-base", side, "refs/remotes/origin/main") for side in ("HEAD^1", "HEAD")]
+    if any(found.returncode != 0 for found in (branch, *shared)):
+        return NoBase("origin/main or the release branch is not in this checkout: check out the whole history", missing=True)
+    before, now = (found.stdout.strip() for found in shared)
+    return branch.stdout.strip() if before == now else now
 
 
 def base(root: Path, environment: Mapping[str, str]) -> str | NoBase:

@@ -118,9 +118,10 @@ A merge without a new proposal releases nothing: the request's run fails and say
 
 Start the workflow again at the tag, with `operation=publish` and the retained candidate's four inputs. Only while the
 release has no draft on GitHub may they be left out, to build the candidate again: a draft, and what is published from it,
-belongs to the candidate it was made for, and any other is refused. It asks the owner at each job. "Re-run all jobs" does the same; "Re-run failed jobs" is refused, as
-the environment it checks was chosen for another attempt. If the tag was reserved and its publication never started, the
-same start is the way on: the release request says so and does not start one.
+belongs to the candidate it was made for, and any other is refused. It asks the owner at each job. "Re-run all jobs"
+repeats the run's own inputs: once there is a draft, it serves only a run that had those four. "Re-run failed jobs" is
+refused, as the environment it checks was chosen for another attempt. If the tag was reserved and its publication never
+started, the same start is the way on: the release request says so and does not start one.
 
 The state sequence is `draft → draft-staged → verified → published → aliased`:
 

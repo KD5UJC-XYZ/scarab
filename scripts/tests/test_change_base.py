@@ -89,7 +89,7 @@ class ChangeBaseTest(unittest.TestCase):
         ci = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "release/alpha",
               "GITHUB_REF_NAME": "7/merge"}
         self.at("main", later)
-        for head, base in ((later, later), (fix, promoted)):
+        for head, base in ((later, later), (fix, release), (self.commit("join", later, release), later)):
             self.commit("merge", release, head)
             self.assertEqual(change_base.base(self.root, ci), base)
         self.assertEqual(change_base.base(self.root, {**ci, "GITHUB_BASE_REF": "dev"}), release)
