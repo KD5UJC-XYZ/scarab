@@ -102,6 +102,31 @@ class ChangeBaseTest(unittest.TestCase):
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         self.assertTrue(change_base.base(self.root, ci).missing)
 
+    def test_a_join_brings_the_release_branch_s_proposals_alone(self):
+        def tree(parents, **files):
+            self.git("read-tree", "--empty")
+            for name, text in files.items():
+                blob = subprocess.run(["git", "-C", str(self.root), "hash-object", "-w", "--stdin"], input=text, check=True,
+                                      capture_output=True, text=True, env=ENV).stdout.strip()
+                path = {"receipt": ".release/proposals/1.json", "code": "code"}[name]
+                self.git("update-index", "--add", "--cacheinfo", f"100644,{blob},{path}")
+            return self.commit("made", *parents)
+        promoted = tree((self.first,), code="new")
+        released = tree((self.first,), code="old", receipt="urgent")
+        later = tree((released,), code="old", receipt="urgent")
+        self.at("main", promoted)
+        ci = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "release/alpha"}
+        both = (promoted, released)
+        for parents, files, base in (
+                (both, {"code": "new", "receipt": "urgent"}, promoted),
+                (both, {"code": "edited", "receipt": "urgent"}, later), (both, {"receipt": "urgent"}, later),
+                (both, {"code": "new", "receipt": "edited"}, later),
+                ((released, promoted), {"code": "new", "receipt": "urgent"}, later),
+                ((*both, self.first), {"code": "new", "receipt": "urgent"}, later)):
+            with self.subTest(parents=parents, files=files):
+                self.commit("merge", later, tree(parents, **files))  # the branch moved on since the join
+                self.assertEqual(change_base.base(self.root, ci), base)
+
     def test_a_promotion_is_what_enters_main_after_the_cutover(self):
         on = {"SCARAB_PROMOTION_POLICY": "dev-only-main"}
         queue = "refs/heads/gh-readonly-queue/{}/pr-8-" + "a" * 40

@@ -46,21 +46,46 @@ def is_release(environment: Mapping[str, str]) -> bool:
     return (environment.get("GITHUB_BASE_REF") or environment.get("GITHUB_REF_NAME", "")).startswith("release/")
 
 
+def commit(root: Path, name: str) -> str | None:
+    found = git(root, "rev-parse", "--verify", "--quiet", name + "^{commit}")
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+def holds(root: Path, tip: str, older: str) -> bool:
+    return git(root, "merge-base", "--is-ancestor", older, tip).returncode == 0
+
+
+def joined(root: Path, head: str, main: str, branch: str) -> str | None:
+    """The commit of `main` that `head` joins with the release branch, by the rule of `release_source.joins`, which reads
+    GitHub instead: two parents, and nothing else than the release branch's own files of `.release/proposals/`."""
+    _, *parents = git(root, "rev-list", "--parents", "-n", "1", head).stdout.split()
+    if len(parents) != 2:
+        return None
+    promoted, released = parents
+    if not holds(root, main, promoted) or not holds(root, branch, released):
+        return None
+    compared = git(root, "diff-tree", "-r", "-z", "--raw", "--no-abbrev", "--no-renames", promoted, head)
+    if compared.returncode != 0:
+        return None
+    fields = compared.stdout.split("\0")[:-1]
+    for entry, path in zip(fields[::2], fields[1::2], strict=True):
+        *_, blob, status = entry.split()
+        if (not path.startswith(".release/proposals/") or status not in ("A", "M")
+                or git(root, "rev-parse", "--verify", "--quiet", f"{released}:{path}").stdout.strip() != blob):
+            return None
+    return promoted
+
+
 def release_base(root: Path) -> str | NoBase:
     """A release whose head `main` holds has no change of its own, as each was compared with its base before. So its base is
     that head, or, when the head is the join of docs/release-publication.md, the commit that was joined with the branch.
     Anything else is an urgent fix, compared with the release branch."""
-    def commit(name: str) -> str | None:
-        found = git(root, "rev-parse", "--verify", "--quiet", name + "^{commit}")
-        return found.stdout.strip() if found.returncode == 0 else None
-    main, branch, head = commit("refs/remotes/origin/main"), commit("HEAD^1"), commit("HEAD^2")
+    main, branch, head = (commit(root, name) for name in ("refs/remotes/origin/main", "HEAD^1", "HEAD^2"))
     if not main or not branch:
         return NoBase("origin/main or the release branch is not in this checkout: check out the whole history", missing=True)
-    joined = commit("HEAD^2^1") if head and commit("HEAD^2^2") == branch else None
-    for brought in (head, joined):
-        if brought and git(root, "merge-base", "--is-ancestor", brought, main).returncode == 0:
-            return brought
-    return branch
+    if not head:
+        return branch
+    return head if holds(root, main, head) else joined(root, head, main, branch) or branch
 
 
 def base(root: Path, environment: Mapping[str, str]) -> str | NoBase:
