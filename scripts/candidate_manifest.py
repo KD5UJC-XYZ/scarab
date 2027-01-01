@@ -58,6 +58,12 @@ def checked_file(root, record):
     return path
 
 
+def as_generated(expected, actual):
+    """The expected SBOM, without its serial number when `actual` has none: those made up to 0.2.0-alpha.5 do not. A new
+    publication requires it."""
+    return expected if 'serialNumber' in actual else {key: value for key, value in expected.items() if key != 'serialNumber'}
+
+
 def validate(directory: Path, require_release: bool = False, *, launcher: bytes) -> dict:
     """`launcher` is scripts/scarab-jvm as the caller's authenticated source commit has it (candidate_oci.launcher_at)."""
     """Validate frozen transport and subject bindings, never treat a self-authored manifest as trust."""
@@ -108,7 +114,7 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
         document = read_json(checked_file(root, bom['file']))
         component = document.get('metadata', {}).get('component', {})
         if (document.get('bomFormat') != 'CycloneDX' or document.get('specVersion') != '1.6'
-                or not str(document.get('serialNumber', '')).startswith('urn:uuid:')
+                or (require_release and 'serialNumber' not in document)
                 or component.get('hashes') != [{'alg': 'SHA-256', 'content': expected['digest'][7:]}]
                 or not document.get('components') or not document.get('dependencies')):
             raise ValueError('SBOM actual subject or component inventory is missing/unbound')
@@ -184,7 +190,7 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
     import candidate_sbom
     expected_jvm_bom, jvm_reviews = candidate_sbom.jvm(jar, coverage, identity, native, require_scalus=expects_scalus)
     actual_jvm_bom = read_json(checked_file(root, jar_subject['bom']['file']))
-    if actual_jvm_bom != expected_jvm_bom:
+    if actual_jvm_bom != as_generated(expected_jvm_bom, actual_jvm_bom):
         raise ValueError('JVM SBOM differs from resolved/packaged component evidence')
     review = read_json(records['licence-review'])
     # a report written before the register has no `reviewed` list
@@ -225,7 +231,7 @@ def validate(directory: Path, require_release: bool = False, *, launcher: bytes)
     expected_image_bom = candidate_sbom.image(scanner, image['manifest']['digest'], jar,
                                              expected_jvm_bom, image_inventory['os']['packages'], image_inventory['os']['javaRelease'])
     actual_image_bom = read_json(checked_file(root, oci_subject['bom']['file']))
-    if actual_image_bom != expected_image_bom:
+    if actual_image_bom != as_generated(expected_image_bom, actual_image_bom):
         raise ValueError('image SBOM differs from actual OS/JVM inventory')
     # the rows derived again from the evidence and split by the source's register, so that no item can be left
     # out, nor a new one listed or counted as reviewed

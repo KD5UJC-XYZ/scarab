@@ -37,6 +37,18 @@ class CandidateManifestTest(unittest.TestCase):
                          {item['file']['path'] for item in self.manifest['subjects']} |
                          {item['bom']['file']['path'] for item in self.manifest['subjects']})
 
+    def test_an_sbom_without_a_serial_number_is_evidence_still_and_no_new_release(self):
+        for subject in self.manifest['subjects']:
+            path = self.root / subject['bom']['file']['path']
+            bom = contract.read_json(path)
+            self.assertRegex(bom.pop('serialNumber'), r'^urn:uuid:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+            path.write_text(json.dumps(bom))
+            subject['bom']['file'] = contract.file_record(self.root, path)
+        self.save()
+        self.assertEqual(contract.validate(self.root, launcher=LAUNCHER)['status'], 'verified')
+        with self.assertRaisesRegex(ValueError, 'SBOM'):
+            contract.validate(self.root, require_release=True, launcher=LAUNCHER)
+
     def test_development_candidates_cannot_become_release_inputs(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

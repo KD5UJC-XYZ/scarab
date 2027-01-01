@@ -370,9 +370,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Build trusted verifier JDK and retain immutable local image ID
+      - name: Build the released commit's JDK for the verifier and retain the immutable local image ID
         run: |
-          docker build -f docker/jdk.Dockerfile -t scarab-publication-verifier:ci .
+          # the JAR runs only on the JDK that built it, and main may have a newer one; the verifier's code is main's
+          git show "$RELEASE_SOURCE:docker/jdk.Dockerfile" > "$RUNNER_TEMP/jdk.Dockerfile"
+          docker build -t scarab-publication-verifier:ci - < "$RUNNER_TEMP/jdk.Dockerfile"
           echo "VERIFIER_JDK=$(docker image inspect --format '{{.Id}}' scarab-publication-verifier:ci)" >> "$GITHUB_ENV"
       - name: Independently retrieve, authenticate and exercise actual artifact bytes
         env:
@@ -498,9 +500,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: printf '%s' "$GH_TOKEN" | "$RUNNER_TEMP/publication-tools/oras" login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Build trusted verifier JDK and retain immutable local image ID
+      - name: Build the released commit's JDK for the verifier and retain the immutable local image ID
         run: |
-          docker build -f docker/jdk.Dockerfile -t scarab-publication-verifier:ci .
+          # the JAR runs only on the JDK that built it, and main may have a newer one; the verifier's code is main's
+          git show "$RELEASE_SOURCE:docker/jdk.Dockerfile" > "$RUNNER_TEMP/jdk.Dockerfile"
+          docker build -t scarab-publication-verifier:ci - < "$RUNNER_TEMP/jdk.Dockerfile"
           echo "VERIFIER_JDK=$(docker image inspect --format '{{.Id}}' scarab-publication-verifier:ci)" >> "$GITHUB_ENV"
       - name: Independently retrieve, authenticate and exercise actual artifact bytes
         env:

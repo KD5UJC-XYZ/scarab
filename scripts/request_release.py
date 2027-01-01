@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,6 +78,9 @@ def main() -> None:
 
     def released(cut):
         import release_proposal
+        if subprocess.run(["git", "-C", str(root), "cat-file", "-e", cut + "^{commit}"], capture_output=True).returncode != 0:
+            # merged after this run's checkout
+            subprocess.run(["git", "-C", str(root), "fetch", "--quiet", "origin", cut], check=True)
         return release_proposal.released(root, cut, "HEAD", "refs/remotes/origin/dev")
     said = request(github, load_json(root / POLICY), released, args.branch, args.cut, args.dry_run)
     print(said)
@@ -88,5 +92,5 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except (PublicationError, ValueError) as error:
+    except (PublicationError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(f"request_release: {error}")
