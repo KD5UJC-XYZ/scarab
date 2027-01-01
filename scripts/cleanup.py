@@ -7,7 +7,7 @@
     python3 scripts/cleanup.py --owner soak-1 --apply   only the run directory and stopped labelled containers of soak-1
     python3 scripts/cleanup.py --stale-days 14 --apply  also anyone's run directories and stopped labelled
                                                         containers untouched for 14 days (a machine-wide sweep)
-    python3 scripts/cleanup.py --offline                do not ask GitHub; only heads in origin/main or origin/dev count as merged
+    python3 scripts/cleanup.py --offline                do not ask GitHub; only heads in origin/main count as merged
     python3 scripts/cleanup.py --references --apply     only the reference trees no longer needed
 
 Machine-wide cleanup considers every `git worktree list` entry except the main checkout and the one this
@@ -406,7 +406,8 @@ def merge_state(offline: bool) -> Callable[[str, str | None], str | None]:
             if by_request:
                 known[key] = PULL_REQUEST
             elif offline:
-                known[key] = IN_MAIN if holding else UNMERGED
+                # a copy of dev may be from before dev was aligned anew, and nobody is asked: main's alone counts
+                known[key] = IN_MAIN if "origin/main" in holding else UNMERGED
             else:
                 # this checkout's copy of a branch may be from before the branch was aligned anew: GitHub's counts
                 # (and it may be behind). No answer about a head that the copy lacks too, one never pushed say, is a no.

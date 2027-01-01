@@ -14,6 +14,9 @@ to Git (`git rev-parse --local-env-vars`; a Git hook has them set) are not passe
 signing, hooks or merge rules would act on the fixtures. Some tests read this checkout, which another user may own and
 that configuration trust, so it alone is named as trusted (`safe.directory`): its scripts are running already.
 
+`SCARAB_PROMOTION_POLICY`, which CI sets for the cutover (docs/promotion-cutover.md), is not passed on either: a test
+names the mode it is about, so turning the cutover on turns no test red.
+
 Exit status: 0 when every test passed, 1 when one failed, 3 (INCOMPLETE) when the environment could not be made, as
 without a network, and no test ran.
 
@@ -43,11 +46,11 @@ def environment(directory: Path) -> list[list[str]]:
 
 
 def test_environment(environ: Mapping[str, str]) -> dict[str, str]:
-    """`environ` without Git's repository-local variables, with `GIT_ISOLATION`, and with no byte code written into the
-    checkout."""
+    """`environ` without Git's repository-local variables and the cutover's mode, with `GIT_ISOLATION`, and with no byte
+    code written into the checkout."""
     # `rev-parse` answers from its own list, whatever these variables say
     local = subprocess.run(['git', 'rev-parse', '--local-env-vars'], check=True, capture_output=True, text=True).stdout
-    return {**{k: v for k, v in environ.items() if k not in local.split()}, 'PYTHONDONTWRITEBYTECODE': '1',
+    return {**{k: v for k, v in environ.items() if k not in [*local.split(), 'SCARAB_PROMOTION_POLICY']}, 'PYTHONDONTWRITEBYTECODE': '1',
             **GIT_ISOLATION}
 
 

@@ -31,7 +31,7 @@ from pr_policy import COMMIT, REPOSITORY, PolicyError, require  # noqa: E402
 
 BRANCH = "dev"
 UNREAD = re.compile(r"<!--.*?(?:-->|\Z)"
-                    r"|^(?P<indent>[ \t]*)(?P<fence>(?P<mark>[`~])(?P=mark){2,}).*?"
+                    r"|^(?P<indent>[ \t]*)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?P<fence>(?P<mark>[`~])(?P=mark){2,}).*?"
                     r"(?:^(?:(?P=indent))? {0,3}(?P=fence)(?P=mark)*[ \t]*$|\Z)"
                     r"|<(?P<tag>code|pre)(?:\s[^<>]*)?>.*?(?:</(?P=tag)\s*>|\Z)"
                     r"|^(?: {4}|\t)[^\n]*|(?P<ticks>`+)[^`].*?(?P=ticks)",
@@ -64,12 +64,12 @@ def close(api, repository: str, before: str, after: str, dry_run: bool = False) 
         sources = [(f"commit {sha}", message, made)]
         for pull in json.loads(api(f"repos/{repository}/commits/{sha}/pulls?per_page=100")):
             if pull.get("merged_at") and pull.get("merge_commit_sha") == sha and pull["base"]["ref"] == BRANCH:
+                # the queue made the commit before it merged it
+                sources[-1] = (*sources[-1][:2], pull["merged_at"])
                 if edited(api, repository, pull):
                     print(f"#{pull['number']} was edited after its merge: its description is not read", file=sys.stderr)
                 else:
-                    # the queue made the commit before it merged it
                     sources.insert(0, (f"#{pull['number']}", pull.get("body") or "", pull["merged_at"]))
-                    sources[-1] = (*sources[-1][:2], pull["merged_at"])
         for source, text, merged in sources:
             for number in named(text, repository):
                 if number in closed:
@@ -104,10 +104,13 @@ def pages(api, path: str):
 
 
 def close_one(api, repository: str, number: int, source: str, push: str, merged: str, dry_run: bool) -> bool:
-    """Close one issue, unless it is closed, is a pull request, or was opened again after the merge."""
+    """Close one issue, unless it is closed, is a pull request, or was opened, or opened again, after the merge."""
     at = f"repos/{repository}/issues/{number}"
     issue = json.loads(api(at))
     if issue.get("state") != "open" or "pull_request" in issue:
+        return False
+    if issue["created_at"] >= merged:
+        print(f"#{number} was opened after the merge, which cannot have meant it: left alone")
         return False
     if any(event["event"] == "reopened" and event["created_at"] >= merged for event in pages(api, f"{at}/events")):
         print(f"#{number} was opened again after the merge: left alone")

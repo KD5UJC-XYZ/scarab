@@ -23,7 +23,7 @@ class Api:
     def __init__(self, pulls, closed=(), total=None, messages=None):
         self.pulls, self.closed, self.total, self.did = pulls, set(closed), total, []
         self.messages, self.comments, self.events, self.edited = messages or {}, {}, {}, None
-        self.clock, self.broken = 0, False
+        self.clock, self.broken, self.created = 0, False, {}
 
     def reopen(self, number):
         self.closed.discard(number)
@@ -64,7 +64,8 @@ class Api:
         number = int(path.rsplit("/", 1)[1])
         if number in (404, 500):
             raise PolicyError(f"gh: no answer (HTTP {number})")
-        issue = {"state": "closed" if number in self.closed else "open"}
+        issue = {"state": "closed" if number in self.closed else "open",
+                 "created_at": self.created.get(number, "2026-12-01T00:00:00Z")}
         return json.dumps(issue | ({"pull_request": {}} if number == 77 else {}))
 
 
@@ -80,7 +81,7 @@ class NamedTest(unittest.TestCase):
 
     def test_code_and_comments_are_not_read(self):
         for body in ("`closes #5`", "``a ` closes #5``", "```\ncloses #5\n```", "~~~\r\ncloses #5\r\n~~~",
-                     "  ~~~\ncloses #5\n  ~~~", "- a\n\n  ```\n  closes #5\n  ```", "    closes #5\n", "\tcloses #5\n",
+                     "  ~~~\ncloses #5\n  ~~~", "- ~~~text\n  closes #5\n  ~~~", "1. ```\n   closes #5\n   ```", "- a\n\n  ```\n  closes #5\n  ```", "    closes #5\n", "\tcloses #5\n",
                      "<code>closes #5</code>", "<PRE class='x'>\ncloses #5\n</PRE>", "~~~\n~~~example\ncloses #5\n~~~",
                      "~~~\n    ~~~\ncloses #5\n~~~", "~~~\n~~~`\ncloses #5\n~~~", "~~~~\n~~~\ncloses #5\n~~~~~",
                      "<!-- closes #5 -->", "<!-- closes #5"):
@@ -132,7 +133,15 @@ class CloseTest(unittest.TestCase):
         api = Api({ONE: [pull(1, ONE, "closes #5", merged="2026-12-31T00:03:00Z")]}, messages={ONE: "fixes #6"})
         for number in (5, 6):
             api.reopen(number)
+        api.edited = "2026-12-31T00:04:00Z"
+        self.assertEqual(self.close(api, dry_run=True), [6], "the message counts as of the merge, whatever became of the description")
+        api.edited = None
         self.assertEqual(self.close(api), [5, 6])
+
+    def test_an_issue_opened_after_the_merge_is_not_the_one_it_named(self):
+        api = Api({ONE: [pull(1, ONE, "closes #5")]})
+        api.created[5] = "2026-12-31T00:00:01Z"
+        self.assertEqual((self.close(api), api.did), ([], []))
 
     def test_an_issue_somebody_else_closed_and_opened_again_is_left_alone(self):
         api = Api({ONE: [pull(1, ONE, "closes #5")]}, closed=[5])

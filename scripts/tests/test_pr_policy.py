@@ -1435,7 +1435,7 @@ class ControlTests(unittest.TestCase):
                 files.write_bytes(b"".join(p.encode() + b"\0" for p in paths))
                 (tree_dir / policy.GUARDS_REGISTRY).write_text(registry, encoding="utf-8")
                 argv = ["pr_policy.py", "--event", str(event), "--repository", "example/scarab", "--repository-id",
-                        "42", "--files-nul", str(files), "--head-tree", str(tree_dir)]
+                        "42", "--mode", "transition", "--files-nul", str(files), "--head-tree", str(tree_dir)]
                 with mock.patch.object(sys, "argv", argv), redirect_stdout(StringIO()) as output:
                     policy.main()
                 return json.loads(output.getvalue())

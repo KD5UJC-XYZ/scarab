@@ -122,7 +122,7 @@ class MergedPullRequestTest(unittest.TestCase):
 class MergeStateTest(unittest.TestCase):
     """A head that this checkout's copy of a branch holds."""
 
-    def state(self, held, by_request=False, offline=False, ancestor=True):
+    def state(self, held, by_request=False, offline=False, ancestor=("origin/main", "origin/dev")):
         asked = []
 
         def still_holds(repo, target, head):
@@ -131,7 +131,7 @@ class MergeStateTest(unittest.TestCase):
         with (mock.patch.object(cleanup, "github_repo", return_value="org/repo"),
               mock.patch.object(cleanup, "merged_pull_request", return_value=by_request),
               mock.patch.object(cleanup.change_base, "present", return_value=["origin/main", "origin/dev"]),
-              mock.patch.object(cleanup, "quiet_git", return_value=mock.Mock(returncode=0 if ancestor else 1)),
+              mock.patch.object(cleanup, "quiet_git", side_effect=lambda *args, **_: mock.Mock(returncode=0 if args[3] in ancestor else 1)),
               mock.patch.object(cleanup, "still_holds", side_effect=still_holds)):
             return cleanup.merge_state(offline)("abc", "b"), asked
 
@@ -142,12 +142,13 @@ class MergeStateTest(unittest.TestCase):
         self.assertIsNone(self.state({"main": False, "dev": False}, by_request=None)[0])
 
     def test_a_head_that_only_github_s_branch_holds_is_in_it(self):
-        self.assertEqual(self.state({"main": False, "dev": True}, ancestor=False)[0], cleanup.IN_MAIN)
-        self.assertEqual(self.state({}, ancestor=False)[0], cleanup.UNMERGED, "GitHub does not know a commit never pushed")
+        self.assertEqual(self.state({"main": False, "dev": True}, ancestor=())[0], cleanup.IN_MAIN)
+        self.assertEqual(self.state({}, ancestor=())[0], cleanup.UNMERGED, "GitHub does not know a commit never pushed")
 
     def test_offline_and_a_merged_pull_request_ask_nothing_more(self):
         self.assertEqual(self.state({}, offline=True), (cleanup.IN_MAIN, []))
-        self.assertEqual(self.state({}, offline=True, ancestor=False), (cleanup.UNMERGED, []))
+        self.assertEqual(self.state({}, offline=True, ancestor=()), (cleanup.UNMERGED, []))
+        self.assertEqual(self.state({}, offline=True, ancestor=["origin/dev"]), (cleanup.UNMERGED, []), "dev may be old")
         self.assertEqual(self.state({}, by_request=True), (cleanup.PULL_REQUEST, []))
 
 
