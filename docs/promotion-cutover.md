@@ -82,7 +82,8 @@ bring them cannot merge.
 
 The rule on `main` asks for one approval by someone other than the pull request's author. It is the owner's as long as
 the bot account opens promotions and nobody else may write. Before anyone else gets write access, make the owner's
-approval a rule of its own (a code owner of every path, with `require_code_owner_review` on `main`).
+approval a rule (a code owner of every path, with `require_code_owner_review` for `main`) in a ruleset of its own: the
+release publisher refuses a `Scarab main` that differs from the rendered one.
 
 The release publisher reads the rulesets before it writes anything. GitHub may hide bypass actors from the App, so the
 owner's own reading of them is kept as a reviewed audit in the publication policy, made with `--snapshot` and

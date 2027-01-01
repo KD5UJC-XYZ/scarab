@@ -119,6 +119,7 @@ class PromotionEvidenceTest(unittest.TestCase):
     def test_a_test_that_main_does_not_know_yet_must_pass_and_refuses_nothing(self):
         self.assertEqual(self.check(jobs=passed() + [job("soak / run")]), 1)
         self.refused("did not all pass", jobs=passed() + [job("soak / run", "failure")])
+        self.refused("lacked tests: .'soak'.", jobs=passed() + [job("soak / source / commit under test")])
 
     def test_the_names_are_those_of_the_workflows(self):
         workflow = check_ci_parity.read_yaml((WORKFLOWS / evidence.WORKFLOW).read_text(encoding="utf-8"))

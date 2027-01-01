@@ -92,8 +92,9 @@ def check_jobs(jobs):
     ran = {job["name"].split(" / ", 1)[0] for job in jobs
            if job.get("conclusion") == "success" and SOURCE not in job["name"]
            and job["name"] not in PREPARES}
-    # a test that dev has and main does not know yet must have passed too, and is no reason to refuse
-    require(ran >= TESTS, f"the promotion's run lacked tests: {sorted(TESTS - ran)}")
+    # a test that dev has and main does not know yet must have run too, and is no reason to refuse
+    asked = TESTS | {job["name"].split(" / ", 1)[0] for job in jobs}
+    require(ran == asked, f"the promotion's run lacked tests: {sorted(asked - ran)}")
 
 
 def check_on_dev(api, repository, commit):
