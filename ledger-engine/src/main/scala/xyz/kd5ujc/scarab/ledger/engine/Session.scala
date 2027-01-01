@@ -20,6 +20,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Alonzo,
   Babbage,
   Conway,
+  Dijkstra,
   EpochNo,
   EraTag,
   LedgerState,
@@ -30,18 +31,31 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Word64
 }
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
-import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild, StateLayout}
 
 /** The eras whose transactions the engine judges, a witness each. */
-type EngineEra[E <: EraTag] = SubmittedEra[E]
+enum EngineEra[E <: EraTag] derives CanEqual:
+  /** From Shelley to Conway: a transaction has one form, and the node's reader of it is shared. */
+  case ToConway[A <: EraTag](era: SubmittedEra[A]) extends EngineEra[A]
+
+  /** Dijkstra, whose submission and block have forms of their own, of the builds that enter it. */
+  case InDijkstra extends EngineEra[Dijkstra]
+
+  /** The era as the hard-fork combinator names it. */
+  def protocolEra: Era = this match
+    case ToConway(era) => era.protocolEra
+    case InDijkstra    => Era.Dijkstra
 
 object EngineEra:
-  val InShelley: EngineEra[Shelley] = SubmittedEra.Earlier(LedgerMempoolEra.SShelley)
-  val InAllegra: EngineEra[Allegra] = SubmittedEra.Earlier(LedgerMempoolEra.SAllegra)
-  val InMary: EngineEra[Mary] = SubmittedEra.Earlier(LedgerMempoolEra.SMary)
-  val InAlonzo: EngineEra[Alonzo] = SubmittedEra.Earlier(LedgerMempoolEra.SAlonzo)
-  val InBabbage: EngineEra[Babbage] = SubmittedEra.Earlier(LedgerMempoolEra.SBabbage)
-  val InConway: EngineEra[Conway] = SubmittedEra.InConway
+  val InShelley: EngineEra[Shelley] = earlier(LedgerMempoolEra.SShelley)
+  val InAllegra: EngineEra[Allegra] = earlier(LedgerMempoolEra.SAllegra)
+  val InMary: EngineEra[Mary] = earlier(LedgerMempoolEra.SMary)
+  val InAlonzo: EngineEra[Alonzo] = earlier(LedgerMempoolEra.SAlonzo)
+  val InBabbage: EngineEra[Babbage] = earlier(LedgerMempoolEra.SBabbage)
+  val InConway: EngineEra[Conway] = ToConway(SubmittedEra.InConway)
+
+  private def earlier[E <: EraTag](era: LedgerMempoolEra[E]): EngineEra[E] =
+    ToConway(SubmittedEra.Earlier(era))
 
 /** What the rules read besides the state and the slot, made by [[LedgerContext.of]].
   *
@@ -139,12 +153,15 @@ enum SessionError extends WordedError:
   case NextEpoch(firstSlot: BigInt)
 
   /** The state records that it was last ticked to `ticked` (`nesLastTickSlotNo`), which is not the
-    * session's slot. Only the Leios layout has the field.
+    * session's slot. Only the layouts of Leios and of 12.0 have the field.
     */
   case OtherTick(slot: SlotNo, ticked: SlotNo)
 
   /** An epoch of no slots, in the geometry or in the history's era of the slot. */
   case EmptyEpochs
+
+  /** The rules follow a build whose node does not enter the era. */
+  case EraNotEntered(era: Era, build: ReferenceBuild)
 
   /** The state and the era history are not both in the layout of the build the rules follow. */
   case OtherLayout(build: StateLayout, state: StateLayout, history: StateLayout)
@@ -182,7 +199,8 @@ enum SessionError extends WordedError:
       s"the first slot of the next epoch, $firstSlot, does not fit in 64 bits"
     case OtherTick(slot, ticked) =>
       s"the state was last ticked to slot ${ticked.toBigInt}, not to slot ${slot.toBigInt}"
-    case EmptyEpochs => "an epoch has no slots"
+    case EmptyEpochs               => "an epoch has no slots"
+    case EraNotEntered(era, build) => s"the node of build ${build.name} does not enter $era"
     case OtherLayout(build, state, history) =>
       s"the rules follow $build, the state is $state's and the era history $history's"
     case PartialOutputs(held, counted) =>
@@ -224,7 +242,8 @@ object Session:
     *     left out reads as one that does not exist, and its transactions are refused. Only outputs
     *     that the set itself counts and does not hold are noticed;
     *   - `state` is already ticked to `slot` (the reference's `applyChainTick`), not only of its
-    *     epoch. Only a state in the Leios layout records its last tick, which is checked;
+    *     epoch. Only a state in the layout of Leios or of 12.0 records its last tick, which is
+    *     checked;
     *   - `context.history` is the reference's own forecast at that point
     *     ([[LedgerContext.history]]).
     */
@@ -236,6 +255,7 @@ object Session:
   ): Either[SessionError, Session] =
     val geometry = context.globals.geometry
     for
+      _ <- entered(era, context)
       _ <- layouts(state, context)
       _ <- window(era, geometry)
       _ <- epoch(geometry, state.epoch, slot)
@@ -248,6 +268,19 @@ object Session:
       params <- paramsOf(era, state.es.ls).leftMap(SessionError.Parameters(_))
     yield Session(Point(era, state, slot, params, context))
 
+  /** Dijkstra is entered by the Leios testnet's build and by 12.0. As Scarab runs the other two,
+    * they stop at protocol version 11.
+    */
+  private def entered(era: EngineEra[?], context: LedgerContext): Either[SessionError, Unit] =
+    val build = context.globals.ledger.referenceBuild
+    era match
+      case EngineEra.ToConway(_) => Right(())
+      case EngineEra.InDijkstra =>
+        build match
+          case ReferenceBuild.Leios | ReferenceBuild.Release12_0 => Right(())
+          case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+            Left(SessionError.EraNotEntered(Era.Dijkstra, build))
+
   private def layouts(
       state: NewEpochState[?],
       context: LedgerContext
@@ -257,12 +290,14 @@ object Session:
     val told = context.history.layout
     Either.cond(held === build && told === build, (), SessionError.OtherLayout(build, held, told))
 
-  /** `slots` within 64 bits, where a rule of `era` reads them exactly: PPUP, which Conway has not.
+  /** `slots` within 64 bits, where a rule of `era` reads them exactly: PPUP, which no era has from
+    * Conway on.
     */
   private def forPpup(era: EngineEra[?], slots: BigInt, refusal: SessionError) =
     era match
-      case SubmittedEra.Earlier(_) => Either.cond(slots <= Word64.max.toBigInt, (), refusal)
-      case SubmittedEra.InConway   => Right(())
+      case EngineEra.ToConway(SubmittedEra.Earlier(_)) =>
+        Either.cond(slots <= Word64.max.toBigInt, (), refusal)
+      case EngineEra.ToConway(SubmittedEra.InConway) | EngineEra.InDijkstra => Right(())
 
   private def window(era: EngineEra[?], geometry: EpochGeometry): Either[SessionError, Unit] =
     val slots = geometry.stabilityWindow.toBigInt
@@ -310,11 +345,11 @@ object Session:
       .map(edge => SessionError.HistoryBound(edge.slot, edge.epoch))
       .toLeft(())
 
-  /** `invariantSummary` (`HardFork/History/Summary.hs:451-498`, ouroboros-consensus 82ecba32),
-    * without its check of Peras rounds, which [[Horizon]] does not hold, and with one difference:
-    * an era may end where it starts. The node does not run that check, and its history has such an
-    * era for each one a chain skips (`reconstructSummary`, which copies the bounds of the past
-    * eras, `HardFork/Combinator/State/Infra.hs:194-262`).
+  /** `invariantSummary` (`HardFork/History/Summary.hs:451-498`, ouroboros-consensus 82ecba32), with
+    * the number of each bound's next Peras round, and with one difference: an era may end where it
+    * starts. The node does not run that check, and its history has such an era for each one a chain
+    * skips (`reconstructSummary`, which copies the bounds of the past eras,
+    * `HardFork/Combinator/State/Infra.hs:194-262`).
     */
   private def consistent(history: Horizon): Either[SessionError, Unit] =
     val eras = history.eras.toVector
@@ -341,7 +376,6 @@ object Session:
     layout match
       case NewEpochState.Layout.Leios(last) =>
         Either.cond(last === slot, (), SessionError.OtherTick(slot, last))
-      // as the Leios layout, once `at` admits the build
       case NewEpochState.Layout.Node12(last) =>
         Either.cond(last === slot, (), SessionError.OtherTick(slot, last))
       case NewEpochState.Layout.Node11_1(_) | NewEpochState.Layout.Node11_2(_) => Right(())
@@ -382,30 +416,40 @@ object Session:
     def earlier[A <: EraTag](p: ProtocolParams)(using
         r: ShelleyGovStateRecord[A]
     ): Either[PParamsError, PParams[A]] = r.pparams(p)
-    era match
+    def toConway[A <: EraTag](
+        of: SubmittedEra[A],
+        held: LedgerState[A]
+    ): Either[PParamsError, PParams[A]] = of match
       case SubmittedEra.Earlier(LedgerMempoolEra.SShelley) =>
-        earlier[Shelley](ls.utxo.gov.curPParams)
+        earlier[Shelley](held.utxo.gov.curPParams)
       case SubmittedEra.Earlier(LedgerMempoolEra.SAllegra) =>
-        earlier[Allegra](ls.utxo.gov.curPParams)
-      case SubmittedEra.Earlier(LedgerMempoolEra.SMary) => earlier[Mary](ls.utxo.gov.curPParams)
+        earlier[Allegra](held.utxo.gov.curPParams)
+      case SubmittedEra.Earlier(LedgerMempoolEra.SMary) => earlier[Mary](held.utxo.gov.curPParams)
       case SubmittedEra.Earlier(LedgerMempoolEra.SAlonzo) =>
-        earlier[Alonzo](ls.utxo.gov.curPParams)
+        earlier[Alonzo](held.utxo.gov.curPParams)
       case SubmittedEra.Earlier(LedgerMempoolEra.SBabbage) =>
-        earlier[Babbage](ls.utxo.gov.curPParams)
+        earlier[Babbage](held.utxo.gov.curPParams)
       case SubmittedEra.InConway =>
-        ConwayPParams.fromStored(ls.utxo.gov.curPParams).map(PParams[Conway](_))
+        ConwayPParams.fromStored(held.utxo.gov.curPParams).map(PParams[Conway](_))
+    era match
+      case EngineEra.ToConway(of) => toConway(of, ls)
+      case EngineEra.InDijkstra   => Right(ls.utxo.gov.cgsCurPParams)
 
   private def stateIn[A <: EraTag, E <: EraTag](
       point: Point[A],
       of: EngineEra[E]
   ): Option[NewEpochState[E]] =
-    point.era match
-      case SubmittedEra.Earlier(held) =>
-        of match
-          case SubmittedEra.Earlier(asked) =>
-            held.same(asked).map(same => same[NewEpochState](point.state))
-          case SubmittedEra.InConway => None
-      case SubmittedEra.InConway =>
-        of match
-          case SubmittedEra.InConway   => Some(point.state)
-          case SubmittedEra.Earlier(_) => None
+    (point.era, of) match
+      case (
+            EngineEra.ToConway(SubmittedEra.Earlier(held)),
+            EngineEra.ToConway(SubmittedEra.Earlier(asked))
+          ) =>
+        held.same(asked).map(same => same[NewEpochState](point.state))
+      case (EngineEra.ToConway(SubmittedEra.InConway), EngineEra.ToConway(SubmittedEra.InConway)) =>
+        Some(point.state)
+      case (EngineEra.InDijkstra, EngineEra.InDijkstra) => Some(point.state)
+      case (
+            EngineEra.ToConway(_) | EngineEra.InDijkstra,
+            EngineEra.ToConway(_) | EngineEra.InDijkstra
+          ) =>
+        None

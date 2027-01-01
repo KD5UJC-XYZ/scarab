@@ -87,6 +87,17 @@ object DijkstraMempoolRun:
       )(globals, (state, proposals))
       .map(_.map(_._1))
 
+  /** The ledger state `after` a rule whose proposals, a state beside it, ended as `proposals`: they
+    * are its governance state's.
+    */
+  def withProposals(
+      after: LedgerState[Dijkstra],
+      proposals: Proposals[Dijkstra]
+  ): LedgerState[Dijkstra] =
+    after.copy[Dijkstra](utxo =
+      after.utxo.copy[Dijkstra](gov = after.utxo.gov.copy(cgsProposals = proposals))
+    )
+
   /** The stored outputs of the transaction's inputs at every level, its reference inputs and its
     * collateral (`allInputsTxBodyF`, the keys `getTransactionKeySets` reads, ouroboros-consensus
     * 2416493b `Shelley/Ledger/Mempool.hs:226-230`) in `state`, read into the era: the part of the

@@ -275,14 +275,31 @@ object EraHistory:
     */
   private final case class Span(era: Era, params: Horizon.Params, end: Bound => BigInt)
 
-  private def edge(b: Bound): Horizon.Edge = Horizon.Edge(b.timePs, b.slot, b.epoch)
+  private def edge(b: Bound): Horizon.Edge =
+    val round = b.layout match
+      case Bound.Layout.Node11_1(round) => round
+      case Bound.Layout.Leios(next)     => Some(next)
+      case Bound.Layout.Node11_2(next)  => Some(next)
+      case Bound.Layout.Node12(next)    => Some(next)
+    Horizon.Edge(b.timePs, b.slot, b.epoch, round.fold(BigInt(0))(_.word.toBigInt))
 
-  private def params(geometry: EpochGeometry, byron: ByronParams, era: Era): Horizon.Params =
+  private def params(
+      geometry: EpochGeometry,
+      byron: ByronParams,
+      era: Era,
+      layout: StateLayout
+  ): Horizon.Params =
     if era == Era.Byron then
       Horizon.Params(byron.epochSlots, byron.slotLengthMillis, byron.k * 2, byron.k * 2)
     else
       val safe = geometry.stabilityWindow.toBigInt
-      Horizon.Params(geometry.epochSize, BigInt(geometry.slotLengthMillis), safe, safe)
+      Horizon.Params(
+        geometry.epochSize,
+        BigInt(geometry.slotLengthMillis),
+        safe,
+        safe,
+        perasRoundLength(layout, era)
+      )
 
   /** The eras of a telescope in `era`, which started at `start` after the `past` eras, as the
     * summary of the reference reconstructs them (`reconstructSummary`,
@@ -298,15 +315,16 @@ object EraHistory:
       past: Vector[Past],
       start: Bound
   ): Horizon.History =
+    val layout = start.layout.stateLayout
     val closed = past.zipWithIndex.map { case (p, i) =>
-      Horizon.Era(edge(p.start), Some(edge(p.end)), params(geometry, byron, Era.values(i)))
+      Horizon.Era(edge(p.start), Some(edge(p.end)), params(geometry, byron, Era.values(i), layout))
     }
-    val next = Era.values.lift(era.index + 1).map(params(geometry, byron, _))
+    val next = Era.values.lift(era.index + 1).map(params(geometry, byron, _, layout))
     Horizon.History(
-      start.layout.stateLayout,
+      layout,
       closed,
       edge(start),
-      params(geometry, byron, era),
+      params(geometry, byron, era, layout),
       next
     )
 

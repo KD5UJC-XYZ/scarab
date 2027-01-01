@@ -684,11 +684,7 @@ final case class DijkstraState private (ls: LedgerState[Dijkstra], account: Chai
       after: LedgerState[Dijkstra],
       proposals: Proposals[Dijkstra]
   ): DijkstraState =
-    copy(ls =
-      after.copy[Dijkstra](utxo =
-        after.utxo.copy[Dijkstra](gov = after.utxo.gov.copy(cgsProposals = proposals))
-      )
-    )
+    copy(ls = DijkstraMempoolRun.withProposals(after, proposals))
 
   /** `applyTxWithFullValidation` (`Shelley/API/Mempool.hs:406-413`, cardano-ledger 9df9f98c) of `t`
     * as it is (`defaultApplyShelleyBasedTx`, ouroboros-consensus 2416493b
