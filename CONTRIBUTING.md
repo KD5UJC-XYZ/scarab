@@ -482,8 +482,9 @@ A claim of compatibility needs evidence a reader can check:
   `.github/` other than what Scarab ships. The control files decide which checks a pull request's CI runs and how
   they pass, how its review is judged, and what agents are told: the workflows, the guard registry and its runner,
   the change classifier, the test shards' planner and the other scripts and inputs the required jobs rest on, this
-  policy and the review script, and `AGENTS.md` (`CONTROL_PATHS` in `scripts/pr_policy.py`). Every module under
-  `scripts/` that one of them imports is a control file too, and so is a file Python would load in place of such a
+  policy and the review script, the parameters of a promotion and of a publication
+  (`release/promotion-policy.json`, `release/publication-policy.json`), and `AGENTS.md` (`CONTROL_PATHS` in
+  `scripts/pr_policy.py`). Every module under `scripts/` that one of them imports is a control file too, and so is a file Python would load in place of such a
   module. A pull request's other checks run its own workflows and scripts, so this keeps any other pull request from
   changing those files in the checks that judge it. Guard data are not control files, and neither are a guard's own
   rules or the build definition: they change with the code they check. The guard registry may gain guards with the
