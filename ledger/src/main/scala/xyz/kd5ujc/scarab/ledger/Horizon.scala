@@ -57,21 +57,28 @@ final case class Horizon(layout: StateLayout, eras: NonEmptyVector[Horizon.Era])
 object Horizon:
 
   /** A point on the era history (`Bound`, `Summary.hs:82-88`, ouroboros-consensus 82ecba32): the
-    * time since the system start in picoseconds, the slot and the epoch.
+    * time since the system start in picoseconds, the slot, the epoch and the number of the next
+    * Peras round, 0 while no era had any. The rounds are of Dijkstra alone, and only in
+    * [[pastHorizonText]].
     */
-  final case class Edge(timePs: BigInt, slot: BigInt, epoch: BigInt):
+  final case class Edge(
+      timePs: BigInt,
+      slot: BigInt,
+      epoch: BigInt,
+      nextPerasRound: BigInt = BigInt(0)
+  ):
 
     /** `show` of the bound as the build of `layout` has it. 11.1.3's last field is the Peras round
       * of an era with rounds (`boundPerasRound`), none in every era up to Conway; 11.2.4's
       * (`Summary.hs:90-100`, ouroboros-consensus 88ae3dbc) and the Leios build's
       * (`Summary.hs:90-100`, ouroboros-consensus ee9649b0) is the number of the next round
-      * (`boundNextPerasRound`), which an era without rounds leaves as it was, so 0.
+      * (`boundNextPerasRound`), which an era without rounds leaves as it was.
       */
     def show(layout: StateLayout): String =
       val peras = layout match
         case StateLayout.Node11_1 => "boundPerasRound = MkPerasEnabled Nothing"
         case StateLayout.Node11_2 | StateLayout.Leios | StateLayout.Node12 =>
-          "boundNextPerasRound = PerasRoundNo 0"
+          s"boundNextPerasRound = PerasRoundNo $nextPerasRound"
       s"Bound {boundTime = RelativeTime ${showSeconds(timePs)}, boundSlot = SlotNo $slot, " +
         s"boundEpoch = EpochNo $epoch, $peras}"
 
@@ -85,12 +92,15 @@ object Horizon:
     *   `StandardSafeZone`: the slots after the tip up to which the era is certain to last
     * @param genesisWindow
     *   `GenesisWindow`
+    * @param perasRoundLength
+    *   `eraPerasRoundLength`: the slots of a Peras round, in an era that has them
     */
   final case class Params(
       epochSize: BigInt,
       slotLengthMillis: BigInt,
       safeZone: BigInt,
-      genesisWindow: BigInt
+      genesisWindow: BigInt,
+      perasRoundLength: Option[BigInt] = None
   ):
     def slotLengthPs: BigInt = slotLengthMillis * PsPerMilli
 
@@ -104,7 +114,12 @@ object Horizon:
     def boundAt(start: Edge, epoch: BigInt): Edge =
       val epochs = epoch - start.epoch
       val slots = epochs * epochSize
-      Edge(start.timePs + slots * slotLengthPs, start.slot + slots, epoch)
+      Edge(
+        start.timePs + slots * slotLengthPs,
+        start.slot + slots,
+        epoch,
+        start.nextPerasRound + perasRoundLength.fold(BigInt(0))(slots / _)
+      )
 
     /** `applySafeZone` of a standard safe zone: the bound of the first epoch boundary at or after
       * `from` plus the safe zone (`slotToEpochBound`: the slot rounded up to an epoch).
@@ -114,11 +129,12 @@ object Horizon:
       boundAt(start, start.epoch + ceilDiv(slots, epochSize))
 
     def show: String =
+      val rounds = perasRoundLength.fold("Nothing")(n => s"(Just (PerasRoundLength $n))")
       s"EraParams {eraEpochSize = EpochSize $epochSize, " +
         s"eraSlotLength = SlotLength ${showSeconds(slotLengthPs)}, " +
         s"eraSafeZone = StandardSafeZone $safeZone, " +
         s"eraGenesisWin = GenesisWindow {unGenesisWindow = $genesisWindow}, " +
-        "eraPerasRoundLength = MkPerasEnabled Nothing}"
+        s"eraPerasRoundLength = MkPerasEnabled $rounds}"
 
   /** An era of the summary (`EraSummary`, `Summary.hs:198-205`, ouroboros-consensus 82ecba32); no
     * end is `EraUnbounded`.

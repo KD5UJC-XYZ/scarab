@@ -177,8 +177,19 @@ class OutcomeMappingSuite extends FunSuite:
       inEra(LedgerDecodeError.Transaction(id, script))
     ).foreach(assertEquals(_, Left(NoVerdict.Unreadable(ReaderLimit.Stack))))
     assertEquals(
-      Reading.unread(SubmittedTx.Unread.Syntax(Cbor.Error.ItemLimitExceeded)),
-      Left(NoVerdict.Unreadable(ReaderLimit.Budget(Cbor.Error.ItemLimitExceeded)))
+      Reading.unread(SubmittedTx.Unread.Syntax(Cbor.Error.DepthLimitExceeded)),
+      Left(NoVerdict.Unreadable(ReaderLimit.Budget(Cbor.Error.DepthLimitExceeded)))
+    )
+    // more items, pairs or bytes declared than any input holds
+    Vector(
+      Cbor.Error.ItemLimitExceeded,
+      Cbor.Error.MapPairLimitExceeded,
+      Cbor.Error.StringLimitExceeded
+    ).foreach(e =>
+      assertEquals(
+        Reading.unread(SubmittedTx.Unread.Syntax(e)),
+        Right(TxVerdict.Malformed(MalformedTx.Undecodable(TransactionDecodeProblem.Syntax(e))))
+      )
     )
     val misplaced = Cbor.Error.DetachedRecord(7)
     Vector(

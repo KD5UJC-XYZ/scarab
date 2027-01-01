@@ -816,7 +816,7 @@
       "id": "ledger-engine",
       "component": "Ledger: verdicts outside the node (`ledger-engine`)",
       "status": "implemented",
-      "summary": "The verdict of the node's own rules on one transaction from Shelley to Conway, or on one payload of Byron's mempool, given a whole ledger state and a slot; an answer the reference might not give is no verdict",
+      "summary": "The verdict of the node's own rules on one transaction from Shelley to Dijkstra, or on one payload of Byron's mempool, given a whole ledger state and a slot; an answer the reference might not give is no verdict",
       "evidence": {
         "suites": [
           "LedgerEngineDugiteSuite",
@@ -828,11 +828,17 @@
           "EngineAccessSuite",
           "ByronEngineReferenceSuite",
           "ByronEngineRecordedSuite",
-          "ByronEngineOutcomeSuite"
+          "ByronEngineOutcomeSuite",
+          "DijkstraEngineReferenceSuite",
+          "DijkstraEngineNodeSuite",
+          "DijkstraEngineOutcomeSuite"
         ],
         "paths": [
           "fixtures/reference/byron-mempool-payload/cases.jsonl",
-          "scripts/oracle/byron-mempool-payload/Main.hs"
+          "scripts/oracle/byron-mempool-payload/Main.hs",
+          "fixtures/reference/dijkstra-mempool/leios.jsonl.gz",
+          "fixtures/reference/dijkstra-mempool/release-12.0.jsonl.gz",
+          "scripts/oracle/dijkstra-mempool/Main.hs"
         ],
         "docs": [
           "docs/design/ledger-engine.md"
@@ -842,6 +848,7 @@
       "limitations": {
         "issues": [
           294,
+          796,
           1974
         ]
       },

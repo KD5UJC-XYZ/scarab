@@ -2,8 +2,8 @@
 # Ledger engine: Scarab's transaction rules outside the node
 
 **Status**: Built 2026-12-24 as the module `ledger-engine`, after two rounds of independent review of the design; what
-the build changed is in [section 8](#8-as-built). It covers Byron ([section 9.1](#91-byron), built 2026-12-31) and Shelley to
-Conway; Dijkstra is planned ([section 9](#9-the-remaining-eras)). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
+the build changed is in [section 8](#8-as-built). It covers every era: Byron ([section 9.1](#91-byron), built 2026-12-31),
+Shelley to Conway, and Dijkstra under the builds that enter it ([section 9.2](#92-dijkstra), built 2027-01-01). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
 
 Pins: cardano-ledger f649f975 and ouroboros-consensus 82ecba32, as the code it wraps cites them.
 
@@ -15,7 +15,7 @@ surface that takes a transaction's bytes and a state and returns a typed verdict
 surface. It adds no rule and changes no verdict.
 
 Not in the first stage: fetching outputs lazily, reports of script runs, the reference's report names, ticking and epoch
-boundaries, Byron (since added), Dijkstra, Scala.js, publishing, and adapters for other libraries. The node does not use the module;
+boundaries, Byron and Dijkstra (both since added), Scala.js, publishing, and adapters for other libraries. The node does not use the module;
 the reader they share is in `ledger` (section 3).
 
 ## 2. Surface
@@ -218,9 +218,7 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 the first stage, not the end.
 
 - **Byron**, built 2026-12-31: all four payloads of its mempool, and a block's payments ([section 9.1](#91-byron)).
-- **Dijkstra**, proposed 2026-12-29, not implemented. The rules and the readers are in `ledger`, and the node's pool runs them for the Leios and
-  12.0 builds, for which the engine takes them too. Forms no reader has yet stay without a
-  verdict, never a refusal. The format still changes upstream, so this era follows the node's pin.
+- **Dijkstra**, built 2027-01-01: a submission and a block's transaction, under the Leios build and 12.0 ([section 9.2](#92-dijkstra)).
 
 Each era lands beside the same era of
 [`consensus-engine`](consensus-engine.md#6-the-later-eras). A session stays one point: applying a block's body, ticking
@@ -345,8 +343,9 @@ configured otherwise refuses payments from the addresses it locks.
   proofs, its signer, an endorsement's) are defects if a rule ever returns one here, never a refusal.
 - A reader that runs out of stack has not read the payload: `NoVerdict.Unreadable`. Its only other bound is the greatest size of an
   input, so a list or a string said to be longer than that is malformed, as in the reference.
-- A fee parameter whose fixed part is out of range is the state's defect: the reference reads no such parameter. So is a negative size,
-  which no payment has. A sum of the fee that overflows is a refusal.
+- A fee whose fixed part is over the greatest lovelace has three outcomes, by where it is. In a submitted proposal it is malformed: the
+  reference's reader refuses it. In the state's adopted parameters it is the state's defect and no verdict, as the reference reads no such
+  parameter; so is a negative size, which no payment has. A sum of the fee that overflows is a refusal.
 - Every other error is `Refused`, with the typed cause of the rule.
 
 `submit` is the ledger's judgment only, as in the other eras. The node first measures a submission of any of the four kinds
@@ -376,3 +375,130 @@ fault.
 - No payload was found that exhausts the reader's stack; that outcome is tested on the mapping itself (`OutcomeMappingSuite`).
 
 No format changes: the session holds `ByronLedgerState` as it is.
+
+### 9.2 Dijkstra
+
+**Status: reviewed 2026-12-31, built 2027-01-01**; what the build changed is at the end. Pins of the Leios build unless said otherwise: cardano-ledger 8261c3ff and
+ouroboros-consensus ee9649b0. Those of 12.0 are ea09ca5b and, for the ledger, one revision per package
+([ADR 0001](../adr/0001-haskell-node-as-reference.md)): the Dijkstra package is at 89d02d31, the core package is not. Paths under `Dijkstra/` are of
+`eras/dijkstra/impl/src/Cardano/Ledger`. Much of the port in `ledger` cites 9df9f98c; what this section relies on is read again at the build's own pin.
+
+**Surface.** The era is one more `EngineEra`, `InDijkstra`, of the same `Session`, `submit` and `inBlock`: it has a `NewEpochState`, a
+phase 2 and a rule that lists its failures. `Failures` gets two cases, as the two entries have different roots:
+
+- `DijkstraMempool`, for `submit`: MEMPOOL's failures. Its transition gives a LEDGER failure it wraps, or its own `AllInputsAreSpent`
+  (`Dijkstra/Rules/Mempool.hs:79-122`); the type's third, `MempoolFailure` with a text, comes from no rule;
+- `DijkstraLedger`, for `inBlock`: LEDGER's failures bare.
+
+Order and duplicates are kept. The reference can list one failure twice.
+
+**The builds.** Both builds whose node enters Dijkstra are judged, Leios and 12.0, each by its own rules, readers and Plutus release. `Session.at`
+refuses 11.1 and 11.2 with a `SessionError` of its own: as Scarab runs them they stop at protocol version 11 (the
+reference's can go further with its experimental hard forks switched on, which Scarab does not follow). The two builds differ in verdicts: in
+legacy Plutus mode Leios refuses a zero withdrawal from a funded account and 12.0 takes it (`Dijkstra/Rules/Entities.hs:388-409` at
+each pin). So evidence of one says nothing of the other, and each is called covered on its own.
+
+**What is read.** Two forms, unlike the earlier eras' one:
+
+| Entry | Form | Reader | Validity flag |
+|---|---|---|---|
+| `submit` | `[body, witnesses, auxiliary data]`, or four items with a `true` third (`decodeDijkstraTopTxInMempool`, `Dijkstra/Tx.hs`) | `DijkstraTx.fromSubmission` | Valid; `false` is malformed |
+| `inBlock` | `[body, witnesses, auxiliary data, flag]` (`decodeDijkstraTopTxInBlock`) | `DijkstraClosure.deserializeTxForLeios`, the whole-byte reader of that form | As written |
+
+A submission whose Plutus scripts are run and fail is refused with `ValidationTagMismatch`, and is never accepted with
+`Phase2Invalid`. Where their contexts cannot be made it is refused with `CollectErrors`, and no Plutus script runs. The node tries a
+peer's transaction again with the other flag if the mismatch is its only failure; that stays the node's. The id and the witnesses are over the body's bytes as sent.
+
+**What runs.**
+
+| Entry | Rule | Run in `ledger` | Environment |
+|---|---|---|---|
+| `submit` | MEMPOOL | `DijkstraMempoolRun.mempool` | `mkMempoolEnv`: the slot, no epoch, the least index |
+| `inBlock` | LEDGER, one step of LEDGERS | `DijkstraRebuilderRun.ledger` | The slot, the state's epoch, the given index |
+
+Both with every check validated (`ValidateAll`). For one step of LEDGERS (`Conway/Rules/Ledgers.hs:208-234`, `Dijkstra/Rules/Ledger.hs:392-430`):
+
+- the session's state is the one after the transactions before it in the block;
+- the annotation and the original outputs LEDGER keeps for the whole batch are read from that one state, once, so that the size
+  of the reference scripts, which the run takes from the outputs and the reference from the annotation, cannot differ;
+- the script cache is empty, where LEDGERS hands on that of the transaction before. It is looked in for a script the batch provides
+  itself, after the batch's own scripts (`Alonzo/UTxO.hs:461-495`), and for those of the auxiliary data, which on a miss are checked
+  from the bytes (`Alonzo/TxAuxData.hs:494-512`). So it saves work and decides nothing. The oracle checks that: a LEDGERS of two
+  transactions, the first filling the cache, against LEDGER alone on the state the first left;
+- the index is passed and Dijkstra's LEDGER does not read it. The block's limits are the fold's and are not judged.
+
+**Scripts of the batch.** The scripts a transaction may use are more than those of the outputs it finds: also those of its outputs
+and of its collateral return, and of its sub-transactions' (`Dijkstra/UTxO.hs:205-233, 370-384`), though a valid transaction never
+creates its collateral return. The size of the reference scripts counts none of these, only those of the inputs spent and referenced
+at each level (`Conway/UTxO.hs:177-187`), read from the state before the batch.
+
+`submit` first asks whether every input of the top level is spent, and if so gives `AllInputsAreSpent` alone. A stored output of a
+sub-transaction that this build cannot read must not come before that: the outputs are read into the era after the guard, or the
+reading's defect is kept until LEDGER needs it.
+
+The proposals are a state beside the ledger's in both runs. Taking them from the governance state and putting them back is the one step of
+`DijkstraState` in `node` that the engine needs; it moves to `ledger` and `node` calls it there. Nothing else moves.
+
+**A session** keeps every check of `Session.at`, among them that of the last tick, which both layouts record. A tick and an epoch that agree do not show
+that state, globals and history are of one chain point. So these stay the caller's, stated on the constructor: that the state is whole, with its
+parameters and cost models, treasury, accounts, proposals, committee, constitution, pools with their future parameters, and the
+indexes of VRF and BLS keys; and that the network, the system start and the forecast are its chain's. The Leios voting committee is read by
+the block's rules and by neither entry.
+
+**Outcomes.** A defect of this build must not become a refusal, nor a refusal of the reference no verdict. Three places decide it, each a total match:
+
+1. *The reader.* An `EraTxError.Decode` is `Malformed`, but for what its cause says is this build's: an exhausted stack or a
+   reader's bound is `Unreadable`, a failed BLS library is no verdict. The key's reader wraps all of these as `LeiosCertificate` today, so
+   the match looks inside. Bytes that are no key are `Malformed`; a key whose proof is wrong is read, and is
+   POOL's refusal where POOL runs (`Dijkstra/Rules/Pool.hs:239-247`). It does not run for a block's transaction whose flag is `false`
+   (`Dijkstra/Rules/Ledger.hs:432-477`), which may be accepted with such a key, so no reader checks the proof. `NotInEra` stays `Projection`: neither reader makes one, so it would be a defect.
+2. *The rules' defects* (`DijkstraRuleDefect`). No verdict, but for the defects of the transaction's own bytes that the
+   reference's decoder refuses, as Conway's mapping has them. `Leios` and `EndorserBlock` are the block's; here they are defects.
+3. *The failures.* `CollectErrors` can hold what only this build says: a stored datum it does not read, a clock without a sample, also within a
+   sub-transaction's context error. The match goes through every level and gives no verdict for those. `CertificateNotSupported` is the
+   reference's own in Dijkstra (`Dijkstra/TxInfo.hs:369-383`), unlike in the eras `TranslationOrigin.ofAlonzo` was
+   written for, so Dijkstra has its own table.
+
+**A failure's text.** The text of a past-horizon error is inside the encoded failure and prints the era history, its Peras rounds too. `Horizon` holds
+them: consensus gives Dijkstra rounds of 90 slots (`Peras/Params.hs:243-245`) and counts those completed at the era's end
+(`HardFork/History/Summary.hs:125-154`). The failure of a PlutusV4 script still differs from the reference's in its text, in the node too, which has no
+printer for V4's context ([item of #796](https://github.com/KD5UJC-XYZ/scarab/issues/796#issuecomment-8289561715)). The verdict, the failures and their order are the same.
+
+**Not covered:** an endorser block's closure, its certificate and announcement, and Leios votes. Governance votes in a transaction are covered.
+
+**Evidence.** What is recorded is not enough. `fixtures/reference/dijkstra-rules` has each rule on its own, at 9df9f98c, and leaves out LEDGER whole,
+Plutus scripts, guards and sub-transactions. The devnet chain has one payment.
+
+1. A new oracle, `dijkstra-mempool`, on the unchanged ledger, built for each build from the packages its node links, each at its own revision;
+   the fixture names them. A submission is decoded as `MempoolTx`, as `Tx` alone selects the block's form, and goes to
+   `applyTxWithFullValidation`; a block's form goes through LEDGER. Per case: the build, the bytes, the ticked state and the globals it
+   starts from, the slot and index, the verdict, the encoded failures in order, and the ledger state after. The cases:
+   - payments, every kind of certificate, proposals and votes, at the top level and in sub-transactions;
+   - inputs of the top level all spent while a sub-transaction has a live one, with an independent error beside it; inputs partly spent, which gives the same failure twice;
+   - a Plutus script of each version that succeeds and one that fails, each under both flags in a block, with the collateral's effects;
+   - guards, direct deposits, balance intervals and the zero withdrawal the builds differ on;
+   - a script whose only source is the transaction's own output, its own collateral return or a sub-transaction's output; a reference to an
+     output that a sub-transaction of the same batch spends; the size of the reference scripts at the limit and one byte over, under both flags;
+   - a validity bound past the horizon, at both levels, with a consensus forecast longer than a Peras round, its text compared whole;
+   - a key that is no key; one with a wrong proof, in a submission and in a block's transaction under both flags;
+   - each decoder refusal of the two forms.
+2. The devnet's payment, recorded under w49, judged again at the claimed pin through both entries. The state after is compared before the block's
+   own rule records the announcement.
+3. The node's pool against the engine at the rule both call, past the pool's measures and before its second try: a check that the two agree, and none about the reference.
+
+Provider failures and this build's limits have no reference case; `ByronEngineOutcomeSuite`'s way is taken for them.
+
+**As built.**
+
+- The oracle has 238 cases on two states, run on the ledgers of both builds ([fixture](../../fixtures/reference/dijkstra-mempool/README.md)).
+  `DijkstraEngineReferenceSuite` compares both entries with every one: the kind of the answer, the encoded failures in order, the script flag and the whole state after.
+  Two things are left out of the encoded failures: the text of a failed V4 script, of which the cause is compared, and in a past-horizon text the
+  hash that cabal gives a package, which differs between any two builds.
+- `DijkstraEngineNodeSuite` has the devnet's payment, whose state after is the one its block leaves but for the announcement, and the node's pool on every submission.
+  `DijkstraEngineOutcomeSuite` has the outcomes no case reaches.
+- The Peras rounds were added to `Horizon` with this, so the node's text has them too. The suite compares the node's own history with the one
+  consensus gave the oracle.
+- A new Leios pin means recording again, and no stability is promised for this era.
+
+No persisted format changes: the fixtures hold transactions, failures and fields of the state,
+and no native snapshot.

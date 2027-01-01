@@ -75,11 +75,7 @@ object ByronEngine:
       .flatMap {
         case Right(a) => LedgerEngine.caught(NoVerdict.Thrown(_))(judged(a)).flatten
         case Left(ByronPayload.Unread.Refused(cause)) =>
-          Reading.limitOf(cause) match
-            // the reader has no bound here but the greatest size of an input
-            // (`Cbor.Limits.Unbounded`), so a count past it is one the bytes cannot hold
-            case None | Some(ReaderLimit.Budget(_)) => Right(ByronVerdict.Malformed(cause))
-            case Some(limit)                        => Left(NoVerdict.Unreadable(limit))
+          Reading.limitOf(cause).map(NoVerdict.Unreadable(_)).toLeft(ByronVerdict.Malformed(cause))
         case Left(ByronPayload.Unread.Admitted(cause)) =>
           Left(
             Reading

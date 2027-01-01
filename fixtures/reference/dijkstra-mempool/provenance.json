@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "measuredAt": "2027-01-01",
+  "scope": "What MEMPOOL answers on 238 submitted Dijkstra transactions and LEDGER on the same ones in a block, at the two builds whose node enters the era; no block, endorser block, header or node is run",
+  "ledgerSourceCommit": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+  "consensusSourceCommit": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+  "sourceNote": "The two commits are the Leios build's. 12.0's packages are the released ones, by version in builds.",
+  "cases": 238,
+  "compiler": "GHC 9.10.3",
+  "builds": {
+    "leios": {
+      "sources": [
+        {"commit": "8261c3ff482d0c081d332144a2f8d90ddda480d1", "repository": "cardano-ledger"},
+        {"commit": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88", "repository": "ouroboros-consensus"},
+        {"commit": "b658ab887dc2f852b71521b53a3aa92d2c8ff3b6", "repository": "ouroboros-network"},
+        {"commit": "112953f2468104dbdaaf18b6e26725e96a703d35", "repository": "cardano-keys"},
+        {"commit": "b63157081759ac8b8cb9108f20e4bf2a8732384f", "repository": "cardano-config"}
+      ],
+      "packages": {
+        "cardano-ledger-core": "1.24.0.0",
+        "cardano-ledger-dijkstra": "0.6.0.0",
+        "cardano-ledger-conway": "1.25.0.0",
+        "cardano-ledger-binary": "1.10.2.0",
+        "plutus-ledger-api": "1.73.0.0",
+        "cardano-crypto-class": "2.7.0.0",
+        "cardano-crypto-leios": "0.4.0.0"
+      },
+      "projectSha256": "d8382791730ea01b0bc35631eeba449406472f9dc2ebc34064aa1ef9e453596b",
+      "freezeSha256": "ee534b32eb53721dd93ade8ba9400887da2976fdcecb082da3e112aaba4d54f0",
+      "casesSha256": "fca7ae45b991cc92b3e21ceefcb7215544eb304858de733b4255f0db021c1751"
+    },
+    "12.0": {
+      "sources": [],
+      "packages": {
+        "cardano-ledger-core": "1.25.1.0",
+        "cardano-ledger-dijkstra": "0.6.0.1",
+        "cardano-ledger-conway": "1.25.0.1",
+        "cardano-ledger-binary": "1.10.3.0",
+        "ouroboros-consensus": "6.1.0.0",
+        "plutus-ledger-api": "1.73.0.0",
+        "cardano-crypto-class": "2.7.0.0",
+        "cardano-crypto-leios": "0.4.0.0"
+      },
+      "projectSha256": "55ce19f2d64d6b61d28ccb8a96ea529283b0f577b3c767c80c96c36ef2ef0b80",
+      "freezeSha256": "3ef39e9b3cc5346fb416b4d283359d2dab9fd63cea26255d219231b9bbeb5b4f",
+      "casesSha256": "1dac01070fb05c516e53a4e9f5871177d3d71f78c85ef5369e8a769367d857d8"
+    }
+  },
+  "harnessSha256": "879d51d8f7b9017bb4e298801c7a63cd87ca79c96d266a71e3adc3638fdbaca6",
+  "recorderSha256": "87df62c62ce80f778ac03cd255993c6ba8b28927939406476bf6eff9dbbbe61e"
+}

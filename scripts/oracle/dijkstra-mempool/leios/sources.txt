@@ -1,0 +1,4 @@
+ouroboros-consensus ee9649b0d1e10ad522f925ea2f7ec4150e454e88
+ouroboros-network b658ab887dc2f852b71521b53a3aa92d2c8ff3b6
+cardano-keys 112953f2468104dbdaaf18b6e26725e96a703d35
+cardano-config b63157081759ac8b8cb9108f20e4bf2a8732384f

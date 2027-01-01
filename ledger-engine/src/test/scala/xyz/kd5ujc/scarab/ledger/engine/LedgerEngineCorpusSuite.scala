@@ -23,7 +23,7 @@ import xyz.kd5ujc.scarab.ledger.{
   TxIn
 }
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.ledger.era.{Mismatch, MultiAssetValue, SubmittedTx}
+import xyz.kd5ujc.scarab.ledger.era.{Mismatch, MultiAssetValue, SubmittedEra, SubmittedTx}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayTestKit
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayApplyTxError,
@@ -106,7 +106,7 @@ class LedgerEngineCorpusSuite extends CatsEffectSuite:
     assertEquals(next.slot, before.slot, file)
 
   private def read(fixture: LedgerRulesFixture) =
-    SubmittedTx.read(EngineEra.InConway, fixture.transaction, StateLayout.Node11_1)
+    SubmittedTx.read(SubmittedEra.InConway, fixture.transaction, StateLayout.Node11_1)
 
   private def refused(verdict: Either[NoVerdict, TxVerdict]): Option[Vector[Failure]] =
     verdict match

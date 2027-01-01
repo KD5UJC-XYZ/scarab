@@ -109,7 +109,7 @@ object ByronVectors:
   /** The parameters in the encoding of an update that sets every one, field by field in the order
     * the oracle's `parametersJson` gives them: not by the update's own reader, which these check.
     */
-  private def parameters(encoded: Node): Option[ByronParams] =
+  def parameters(encoded: Node): Option[ByronParams] =
     for
       fields <- list(encoded).filter(_.size == 14)
       set <- fields.traverse(list(_).collect { case Vector(x) => x })

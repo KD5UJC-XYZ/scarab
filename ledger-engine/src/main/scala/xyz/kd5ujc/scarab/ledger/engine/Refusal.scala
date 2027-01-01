@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger.engine
 import cats.Foldable
 import cats.data.NonEmptyChain
 import cats.syntax.all.*
+import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
@@ -19,8 +20,9 @@ import xyz.kd5ujc.scarab.ledger.era.{
   ContextError
 }
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayContextError
+import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraContextError
 import xyz.kd5ujc.scarab.ledger.era.rules.*
-import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, EraTag}
+import xyz.kd5ujc.scarab.ledger.state.{Alonzo, Babbage, Conway, Dijkstra, EraTag}
 
 /** What the rules' refusals and defects say of the transaction. The rules record a few errors of
   * this build among their failures, where the reference has none, so each failure is looked at, by
@@ -63,6 +65,36 @@ private[engine] object Refusal:
           ConwayRuleDefect.UtxoState(_) | ConwayRuleDefect.Gov(_) |
           ConwayRuleDefect.ProposalsRead(_) =>
         Left(NoVerdict.Defect(RuleDefect.InConway(defect)))
+
+  def dijkstraMempool(
+      failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]]
+  ): Either[NoVerdict, TxVerdict] =
+    failures
+      .collectFirstSome {
+        case DijkstraMempoolPredFailure.LedgerFailure(e)    => ofDijkstraLedger(e)
+        case DijkstraMempoolPredFailure.AllInputsAreSpent() => None
+        // no rule of the reference's makes one (`Dijkstra/Rules/Mempool.hs:79-122`, cardano-ledger 8261c3ff)
+        case DijkstraMempoolPredFailure.MempoolFailure(problem) =>
+          Some(NoVerdict.Defect(RuleDefect.Mempool(problem)))
+      }
+      .toLeft(TxVerdict.Refused(Failures.DijkstraMempool(failures)))
+
+  def dijkstraLedger(
+      failures: NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]]
+  ): Either[NoVerdict, TxVerdict] =
+    failures
+      .collectFirstSome(ofDijkstraLedger)
+      .toLeft(TxVerdict.Refused(Failures.DijkstraLedger(failures)))
+
+  /** A defect of Dijkstra's rules on the transaction `id`. */
+  def dijkstraDefect(id: Bytes, defect: DijkstraRuleDefect): Either[NoVerdict, TxVerdict] =
+    defect match
+      case DijkstraRuleDefect.Ledger(cause) =>
+        inadmissible(id, cause).getOrElse(Left(NoVerdict.Defect(RuleDefect.InDijkstra(defect))))
+      case DijkstraRuleDefect.Unavailable(_) | DijkstraRuleDefect.UtxoState(_) |
+          DijkstraRuleDefect.Pool(_) | DijkstraRuleDefect.Gov(_) | DijkstraRuleDefect.Leios(_) |
+          DijkstraRuleDefect.EndorserBlock(_) =>
+        Left(NoVerdict.Defect(RuleDefect.InDijkstra(defect)))
 
   /** The transaction `id` holds what the reference's decoder refuses
     * ([[LedgerFailure.Undecodable]]): the transaction's fault, unless a limit of this build's
@@ -250,9 +282,110 @@ private[engine] object Refusal:
         ConwayUtxoPredFailure.BabbageNonDisjointRefInputs(_) =>
       None
 
+  /** No failure of a sub-transaction holds a script's context: UTXOS of the top level collects the
+    * scripts of the batch.
+    */
+  private def ofDijkstraLedger(f: DijkstraLedgerPredFailure[Dijkstra]): Option[NoVerdict] = f match
+    case DijkstraLedgerPredFailure.DijkstraUtxowFailure(e) => ofDijkstraUtxow(e)
+    case DijkstraLedgerPredFailure.DijkstraEntitiesFailure(_) |
+        DijkstraLedgerPredFailure.DijkstraGovFailure(_) |
+        DijkstraLedgerPredFailure.DijkstraTreasuryValueMismatch(_) |
+        DijkstraLedgerPredFailure.DijkstraTxRefScriptsSizeTooBig(_) |
+        DijkstraLedgerPredFailure.DijkstraSubLedgersFailure(_) =>
+      None
+
+  private def ofDijkstraUtxow(f: DijkstraUtxowPredFailure[Dijkstra]): Option[NoVerdict] = f match
+    case DijkstraUtxowPredFailure.UtxoFailure(e) => ofDijkstraUtxo(e)
+    case DijkstraUtxowPredFailure.InvalidWitnessesUTXOW(_) |
+        DijkstraUtxowPredFailure.MissingVKeyWitnessesUTXOW(_) |
+        DijkstraUtxowPredFailure.MissingScriptWitnessesUTXOW(_) |
+        DijkstraUtxowPredFailure.ScriptWitnessNotValidatingUTXOW(_) |
+        DijkstraUtxowPredFailure.MissingTxBodyMetadataHash(_) |
+        DijkstraUtxowPredFailure.MissingTxMetadata(_) |
+        DijkstraUtxowPredFailure.ConflictingMetadataHash(_) |
+        DijkstraUtxowPredFailure.InvalidMetadata() |
+        DijkstraUtxowPredFailure.ExtraneousScriptWitnessesUTXOW(_) |
+        DijkstraUtxowPredFailure.MissingRedeemers(_) |
+        DijkstraUtxowPredFailure.MissingRequiredDatums(_, _) |
+        DijkstraUtxowPredFailure.NotAllowedSupplementalDatums(_, _) |
+        DijkstraUtxowPredFailure.PPViewHashesDontMatch(_) |
+        DijkstraUtxowPredFailure.UnspendableUTxONoDatumHash(_) |
+        DijkstraUtxowPredFailure.ExtraRedeemers(_) |
+        DijkstraUtxowPredFailure.MalformedScriptWitnesses(_) |
+        DijkstraUtxowPredFailure.MalformedReferenceScripts(_) |
+        DijkstraUtxowPredFailure.ScriptIntegrityHashMismatch(_, _) |
+        DijkstraUtxowPredFailure.MissingRequiredGuards(_) |
+        DijkstraUtxowPredFailure.MalformedGuardDatums(_) =>
+      None
+
+  private def ofDijkstraUtxo(f: DijkstraUtxoPredFailure[Dijkstra]): Option[NoVerdict] = f match
+    case DijkstraUtxoPredFailure.UtxosFailure(e) =>
+      e match
+        case ConwayUtxosPredFailure.CollectErrors(errors) => collected(errors)(ofDijkstraContext)
+        case ConwayUtxosPredFailure.ValidationTagMismatch(_, _) => None
+    case DijkstraUtxoPredFailure.BadInputsUTxO(_) |
+        DijkstraUtxoPredFailure.OutsideValidityIntervalUTxO(_, _) |
+        DijkstraUtxoPredFailure.MaxTxSizeUTxO(_) | DijkstraUtxoPredFailure.InputSetEmptyUTxO() |
+        DijkstraUtxoPredFailure.FeeTooSmallUTxO(_) |
+        DijkstraUtxoPredFailure.ValueNotConservedUTxO(_) |
+        DijkstraUtxoPredFailure.WrongNetwork(_, _) |
+        DijkstraUtxoPredFailure.OutputBootAddrAttrsTooBig(_) |
+        DijkstraUtxoPredFailure.OutputTooBigUTxO(_) |
+        DijkstraUtxoPredFailure.InsufficientCollateral(_, _) |
+        DijkstraUtxoPredFailure.ScriptsNotPaidUTxO(_) |
+        DijkstraUtxoPredFailure.ExUnitsTooBigUTxO(_) |
+        DijkstraUtxoPredFailure.CollateralContainsNonADA(_) |
+        DijkstraUtxoPredFailure.WrongNetworkInTxBody(_) |
+        DijkstraUtxoPredFailure.OutsideForecast(_) |
+        DijkstraUtxoPredFailure.TooManyCollateralInputs(_) |
+        DijkstraUtxoPredFailure.NoCollateralInputs() |
+        DijkstraUtxoPredFailure.IncorrectTotalCollateralField(_, _) |
+        DijkstraUtxoPredFailure.BabbageOutputTooSmallUTxO(_) |
+        DijkstraUtxoPredFailure.BabbageNonDisjointRefInputs(_) |
+        DijkstraUtxoPredFailure.PtrPresentInCollateralReturn(_) |
+        DijkstraUtxoPredFailure.ValueNotConservedInLegacyMode(_) =>
+      None
+
+  /** Dijkstra's own errors of a script's context are the reference's; that of a sub-transaction's
+    * script holds another.
+    */
+  @tailrec private def ofDijkstraContext(e: DijkstraContextError[Dijkstra]): Option[NoVerdict] =
+    e match
+      case DijkstraContextError.ConwayContextError(error) =>
+        inConwayContext(error)(inBabbageContext(_)(ofDijkstrasAlonzoContext))
+      case DijkstraContextError.SubTxContextError(_, error) => ofDijkstraContext(error)
+      case DijkstraContextError.PointerPresentInOutput(_) |
+          DijkstraContextError.UnsupportedScriptInSubTx(_, _) |
+          DijkstraContextError.DirectDepositsNotSupported(_) |
+          DijkstraContextError.AccountBalanceIntervalsNotSupported(_) |
+          DijkstraContextError.StartingAccountBalanceIntervalsNotSupported(_) |
+          DijkstraContextError.GuardScriptHashesNotSupported(_) |
+          DijkstraContextError.RequiredTopLevelGuardsNotSupported(_) |
+          DijkstraContextError.ScriptHashNotFoundForPurpose(_) =>
+        None
+
+  /** Alonzo's errors of a context as Dijkstra's rules make them: unlike in the eras
+    * [[TranslationOrigin.ofAlonzo]] tells them apart for, an unsupported certificate or purpose and
+    * an impossible context are the reference's own (`Dijkstra/TxInfo.hs:369-383` and
+    * `Alonzo/Plutus/TxInfo.hs:222-229`, cardano-ledger 8261c3ff).
+    */
+  private def ofDijkstrasAlonzoContext(e: AlonzoContextError[Dijkstra]): Option[NoVerdict] = e match
+    case AlonzoContextError.CertificateNotSupported(_) |
+        AlonzoContextError.PlutusPurposeNotSupported(_) |
+        AlonzoContextError.ImpossibleContextError(_) =>
+      None
+    case AlonzoContextError.TranslationLogicMissingInput(_) |
+        AlonzoContextError.TimeTranslationPastHorizon(_) | AlonzoContextError.Undecodable(_, _) =>
+      ofAlonzoContext(e)
+
   /** Conway's own errors of a script's context are the reference's. */
-  private def ofConwayContext(e: ConwayContextError[Conway]): Option[NoVerdict] = e match
-    case ConwayContextError.BabbageContextError(error) => ofBabbageContext(error)
+  private def ofConwayContext(e: ConwayContextError[Conway]): Option[NoVerdict] =
+    inConwayContext(e)(ofBabbageContext)
+
+  private def inConwayContext[E <: EraTag](e: ConwayContextError[E])(
+      babbage: BabbageContextError[E] => Option[NoVerdict]
+  ): Option[NoVerdict] = e match
+    case ConwayContextError.BabbageContextError(error) => babbage(error)
     case ConwayContextError.CertificateNotSupported(_) |
         ConwayContextError.PlutusPurposeNotSupported(_) |
         ConwayContextError.CurrentTreasuryFieldNotSupported(_) |
@@ -263,8 +396,13 @@ private[engine] object Refusal:
       None
 
   /** Babbage's own errors of a script's context are the reference's. */
-  private def ofBabbageContext[E <: EraTag](e: BabbageContextError[E]): Option[NoVerdict] = e match
-    case BabbageContextError.AlonzoContextError(error) => ofAlonzoContext(error)
+  private def ofBabbageContext[E <: EraTag](e: BabbageContextError[E]): Option[NoVerdict] =
+    inBabbageContext(e)(ofAlonzoContext)
+
+  private def inBabbageContext[E <: EraTag](e: BabbageContextError[E])(
+      alonzo: AlonzoContextError[E] => Option[NoVerdict]
+  ): Option[NoVerdict] = e match
+    case BabbageContextError.AlonzoContextError(error) => alonzo(error)
     case BabbageContextError.ByronTxOutInContext(_) |
         BabbageContextError.RedeemerPointerPointsToNothing(_) |
         BabbageContextError.InlineDatumsNotSupported(_) |

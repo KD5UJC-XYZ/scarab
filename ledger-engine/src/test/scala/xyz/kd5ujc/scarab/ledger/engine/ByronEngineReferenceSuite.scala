@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.ledger.engine
 
 import munit.FunSuite
-import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.ledger.byron.{
   ApplicationNameError,
   ByronError,
@@ -11,6 +11,7 @@ import xyz.kd5ujc.scarab.ledger.byron.{
   ByronPayload,
   SoftwareVersionError,
   SystemTagError,
+  TxFeePolicy,
   UpdateError
 }
 import xyz.kd5ujc.scarab.ledger.state.SlotNo
@@ -99,6 +100,21 @@ class ByronEngineReferenceSuite extends FunSuite:
 
   private def canonical(payload: Bytes, name: String): Bytes =
     ByronPayload.submitted(payload).fold(e => fail(s"$name: $e"), _.canonical)
+
+  test("a fee's coefficient below zero is read as it is written, in one word or in more") {
+    val least = -(BigInt(2).pow(64)) - 1
+    Vector("20" -> BigInt(-1), "c349010000000000000000" -> least).foreach { (coefficient, value) =>
+      val fee = s"8205$coefficient"
+      val size = f"${0x40 + fee.length / 2}%02x"
+      val update = s"8e${"8101" * 11}8183010203818200d818$size${fee}8101"
+      val read = Bytes
+        .fromHex(update)
+        .toOption
+        .flatMap(Cbor.decode(_, Cbor.Limits.Unbounded).toOption)
+        .flatMap(ByronVectors.parameters)
+      assertEquals(read.map(_.txFeePolicy), Some(TxFeePolicy(5, value)))
+    }
+  }
 
   test("the genesis state is the reference's") {
     assertEquals(ByronVectors.origin.on(genesis), genesis)

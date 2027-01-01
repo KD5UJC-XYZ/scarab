@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.ledger.engine
 
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, WordedError}
+import xyz.kd5ujc.scarab.crypto.bls.BlsError
 import xyz.kd5ujc.scarab.ledger.{
   LedgerDecodeError,
   MempoolProblem,
@@ -15,11 +16,14 @@ import xyz.kd5ujc.scarab.ledger.era.{AlonzoContextError, EraTxError, IsPhase2Val
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayLedgerPredFailure,
   ConwayRuleDefect,
+  DijkstraLedgerPredFailure,
+  DijkstraMempoolPredFailure,
+  DijkstraRuleDefect,
   LedgerMempoolDefect,
   LedgerMempoolEra,
   ShelleyLedgerPredFailure
 }
-import xyz.kd5ujc.scarab.ledger.state.{Conway, EraTag}
+import xyz.kd5ujc.scarab.ledger.state.{Conway, Dijkstra, EraTag}
 import xyz.kd5ujc.scarab.protocol.DijkstraNotYet
 
 /** What the reference's ledger answers on a transaction, as this build computes it. Each case is an
@@ -48,6 +52,12 @@ enum Failures:
 
   /** Conway's: MEMPOOL's for a submission, LEDGER's for a transaction of a block. */
   case InConway(failures: NonEmptyChain[ConwayLedgerPredFailure[Conway]])
+
+  /** Dijkstra's MEMPOOL's, for a submission. */
+  case DijkstraMempool(failures: NonEmptyChain[DijkstraMempoolPredFailure[Dijkstra]])
+
+  /** Dijkstra's LEDGER's, for a transaction of a block. */
+  case DijkstraLedger(failures: NonEmptyChain[DijkstraLedgerPredFailure[Dijkstra]])
 
 /** What the reference's decoder refuses in a transaction. */
 enum MalformedTx extends WordedError:
@@ -112,6 +122,14 @@ enum RuleDefect:
 
   /** Of Conway's MEMPOOL or LEDGER. */
   case InConway(cause: ConwayRuleDefect)
+
+  /** Of Dijkstra's MEMPOOL or LEDGER. */
+  case InDijkstra(cause: DijkstraRuleDefect)
+
+  /** The library of the curves failed on a pool's voting key, or said of it what reading a key does
+    * not ask.
+    */
+  case VotingKey(cause: BlsError)
 
   /** The rules recorded, as a failure of a script's context, an error the reference has no
     * constructor for, such as an inline datum of the state that does not read.

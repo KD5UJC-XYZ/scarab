@@ -263,6 +263,18 @@ object MinSig:
   private[bls] def guard[A](body: => A): Either[BlsError, A] =
     Either.catchNonFatal(body).leftMap(BlsError.Backend(_))
 
+  /** The point `read` makes of bytes of `operand`. The binding's constructors of a point say that
+    * the bytes are none with a `RuntimeException`, of that very class (blst v0.3.17
+    * `bindings/blst.swg:543-546, 944-950`). An exception of another class is a failure of the
+    * library ([[BlsError.Backend]]) and says nothing of the bytes.
+    */
+  private[bls] def pointOf[P](operand: Operand)(read: => P): Either[BlsError, P] =
+    guard(read).leftMap {
+      case BlsError.Backend(cause) if cause.getClass == classOf[RuntimeException] =>
+        BlsError.MalformedPoint(operand)
+      case other => other
+    }
+
   private def compressed(operand: Operand, bytes: Bytes, size: Int): Either[BlsError, Unit] =
     if bytes.size != size then Left(BlsError.WrongLength(operand, size, bytes.size))
     else if !bytes.headOption.exists(b => (b & 0x80) != 0) then
@@ -280,9 +292,7 @@ object MinSig:
     */
   private[bls] def decodeG2(operand: Operand, bytes: Bytes): Either[BlsError, P2_Affine] =
     compressed(operand, bytes, 96)
-      .flatMap(_ =>
-        guard(new P2_Affine(bytes.toArray)).leftMap(_ => BlsError.MalformedPoint(operand))
-      )
+      .flatMap(_ => pointOf(operand)(new P2_Affine(bytes.toArray)))
       .flatMap(p => if p.in_group() then Right(p) else Left(BlsError.NotInSubgroup(operand)))
 
   /** `blsUncompressUnchecked` (cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/
@@ -291,7 +301,7 @@ object MinSig:
     */
   private[bls] def uncompressG1(operand: Operand, bytes: Bytes): Either[BlsError, P1_Affine] =
     compressed(operand, bytes, 48).flatMap { _ =>
-      guard(new P1_Affine(bytes.toArray)).left.map(_ => BlsError.MalformedPoint(operand))
+      pointOf(operand)(new P1_Affine(bytes.toArray))
     }
 
   /** `blsDeserializeUnchecked` (cardano-base 0e095885 `cardano-crypto-class/src/Cardano/Crypto/
@@ -321,7 +331,7 @@ object MinSig:
     else
       val raw = bytes.toArray
       if (raw(0) & 0x80) != 0 then Left(BlsError.MalformedPoint(operand))
-      else guard(read(raw)).left.map(_ => BlsError.MalformedPoint(operand))
+      else pointOf(operand)(read(raw))
 
   /** Sign `message` (the raw bytes, no augmentation) under the vote tag. Deterministic. */
   def sign(sk: SecretKey, message: Bytes): Either[BlsError, Signature] =

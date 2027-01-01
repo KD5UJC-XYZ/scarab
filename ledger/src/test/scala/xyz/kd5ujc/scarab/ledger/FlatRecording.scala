@@ -70,10 +70,11 @@ object FlatRecording:
         // a past horizon's era summaries (`Horizon.eras`), as the recordings were made with: their
         // texts, each whole ([[whole]]), joined, which no two of them can run together, a case
         // class's text holding no ", " of its own; no text leaf reads as one ([[horizonLike]])
-        val text = xs.iterator.map(whole).mkString("NonEmptyVector(", ", ", ")")
-        if text != xs.toString then
+        def joined(text: Any => String) =
+          xs.iterator.map(text).mkString("NonEmptyVector(", ", ", ")")
+        if joined(whole) != xs.toString then
           Assertions.fail(s"no canonical text: a NonEmptyVector whose text is not its elements'")
-        leaf(text)
+        leaf(joined(asRecorded))
       else
         // any other, its elements' canonical texts in order, each delimiting itself
         xs.iterator.map(canonical).mkString(s"V${xs.length}[", "", "]")
@@ -111,6 +112,12 @@ object FlatRecording:
       if text != p.toString then
         Assertions.fail(s"no canonical text: a ${p.productPrefix} whose text is not its fields'")
       text
+    case other => guarded(other)
+
+  /** The text [[whole]] gives, without the fields the recordings predate ([[recordedFields]]). */
+  private def asRecorded(a: Any): String = a match
+    case p: Product if p.productArity > 0 =>
+      recordedFields(p)._2.map(asRecorded).mkString(s"${p.productPrefix}(", ",", ")")
     case other => guarded(other)
 
   /** The classes of a leaf whose text is known to hold every field its equality compares, each
@@ -173,7 +180,8 @@ object FlatRecording:
   /** Both sets of recordings predate W49. Omit its two new fields when empty, retaining the
     * recorded product arity and field order. A populated field still contributes its full value. A
     * past horizon's layout (#1002) is omitted where it is the 11.1 layout, the only one the
-    * recordings were made in.
+    * recordings were made in, and so are the Peras rounds of its eras (#1974) where they have none,
+    * as no era before Dijkstra has.
     */
   private def recordedFields(p: Product): (Int, Iterator[Any]) =
     def without(name: String): (Int, Iterator[Any]) =
@@ -186,9 +194,11 @@ object FlatRecording:
     p match
       case ls: state.LedgerState[?] if ls.lastEbAnnouncement.isEmpty =>
         without("lastEbAnnouncement")
-      case ps: state.PState if ps.blsKeyHashes.isEmpty    => without("blsKeyHashes")
-      case h: Horizon if h.layout == StateLayout.Node11_1 => without("layout")
-      case _                                              => (p.productArity, p.productIterator)
+      case ps: state.PState if ps.blsKeyHashes.isEmpty     => without("blsKeyHashes")
+      case h: Horizon if h.layout == StateLayout.Node11_1  => without("layout")
+      case e: Horizon.Edge if e.nextPerasRound == 0        => without("nextPerasRound")
+      case e: Horizon.Params if e.perasRoundLength.isEmpty => without("perasRoundLength")
+      case _                                               => (p.productArity, p.productIterator)
 
   /** The cell of a value: the digest of its canonical text. */
   def cell(a: Any): String = digest(canonical(a))

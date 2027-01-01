@@ -148,6 +148,12 @@ object DijkstraMempool:
   private val b = EraTxBody.dijkstra
   private given BothLevels[TxLevel.Top] = BothLevels.Top
 
+  /** Whether `state` holds none of the inputs of the transaction's top level, for which MEMPOOL
+    * refuses it before LEDGER runs ([[mempoolTransition]]).
+    */
+  def allInputsAreSpent(state: LedgerState[Dijkstra], tx: Tx[TxLevel.Top, Dijkstra]): Boolean =
+    !b.inputs[TxLevel.Top](t.body[TxLevel.Top](tx)).exists(state.utxo.utxo.utxo.contains)
+
   /** `mempoolTransition` (`Dijkstra/Rules/Mempool.hs:180-207`, cardano-ledger 9df9f98c): a
     * transaction none of whose top-level inputs the UTxO set holds is probably a duplicate
     * (`AllInputsAreSpent`), and then nothing else is checked (`whenFailureFreeDefault`); otherwise
@@ -175,12 +181,10 @@ object DijkstraMempool:
   ): F[Unit] =
     val embed = EmbedLedgerInMempool.dijkstra
     val tx = t.txStAnnTx[TxLevel.Top](stAnnTx)
-    val inputs = b.inputs[TxLevel.Top](t.body[TxLevel.Top](tx))
     for
       ledgerState <- state.get
-      utxo = ledgerState.utxo.utxo.utxo
       _ <- Sts.predicate[F, MempoolPredFailure[Dijkstra]](
-        inputs.exists(utxo.contains),
+        !allInputsAreSpent(ledgerState, tx),
         DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()
       )
       // the mempool evaluates a transaction's scripts where UTXOS collects them
