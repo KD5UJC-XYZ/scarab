@@ -34,13 +34,20 @@ class DijkstraEngineReferenceSuite extends FunSuite:
       (text.value, context.value) match
         case (Value.Text(shown), Value.ByteString(encoded))
             if encoded.size > 32 && Base64.getDecoder.decode(encoded.toArray)(3) == 3 =>
-          Vector(text.original -> causeOf(shown))
+          Vector(written(text) -> causeOf(shown))
         case _ => fields.flatMap(reworded)
     case Value.Arr(fields)   => fields.flatMap(reworded)
     case Value.Tag(_, inner) => reworded(inner)
     case Value.Text(shown) if shown.contains("PastHorizon {") =>
-      Vector(n.original -> s"(${package_.replaceAllIn(shown, "$1")})")
+      Vector(written(n) -> s"(${package_.replaceAllIn(shown, "$1")})")
     case _ => Vector.empty
+
+  /** The bytes of a text that is not compared whole, which have to be the ones the ledger writes
+    * for it: of a definite length, in the fewest bytes.
+    */
+  private def written(text: Node): Bytes =
+    assertEquals(text.original, right(Cbor.encode(text.value, Cbor.Limits.Unbounded)))
+    text.original
 
   /** `bytes`, which are one item of CBOR, in hex but for the texts of [[reworded]]. */
   private def comparable(bytes: Bytes): String =
@@ -50,21 +57,27 @@ class DijkstraEngineReferenceSuite extends FunSuite:
   /** The term that the ledger's text has as the cause of a failure, `error` or a builtin. */
   private val causedBy = raw"(?m)^Caused by: (\w+)$$".r
 
-  /** A failed builtin in the node's own text. */
-  private val ofBuiltin = raw"CekError Builtin (\w+) .*".r
-
-  /** Why the script failed, by the ledger's text or by the node's own. The ledger has one sentence
-    * for `error` and for a failed builtin, which the term after it tells apart.
+  /** A builtin that failed on arguments of its types, in the node's own text. One of the wrong type
+    * is another error there, as in the ledger's text, and no case has it.
     */
+  private val ofBuiltin = raw"CekError Builtin (\w+) \w+(?:; trace: .*)?".r
+
+  /** The ledger's sentence for `error` and for a failed builtin, which the term after it tells
+    * apart (`CekEvaluationFailure`, `Cek/Internal.hs:689-690`, plutus 1.73.0.0, 88917934).
+    */
+  private val evaluationFailed = "The machine terminated because of an error, either from a " +
+    "built-in function or from an explicit use of 'error'."
+
+  /** Why the script failed, by the ledger's text or by the node's own. */
   private def causeOf(shown: String): String = shown match
     case "CekError ErrorTerm"        => "(error)"
     case "execution budget exceeded" => "(budget)"
     case ofBuiltin(function)         => s"(${function.toLowerCase})"
     case ledgers =>
       causedBy.findFirstMatchIn(ledgers).map(_.group(1).toLowerCase) match
-        case Some(term)                                                 => s"($term)"
+        case Some(term) if ledgers.contains(evaluationFailed)           => s"($term)"
         case None if ledgers.contains("due to overspending the budget") => "(budget)"
-        case None => fail(s"another cause: $shown")
+        case _ => fail(s"another cause: $shown")
 
   /** What the engine answers, in the form of the fixture. */
   private def answer(of: Judged)(

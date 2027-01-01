@@ -591,7 +591,7 @@ plutuses build pp network =
        , unflagged "sub-plutus-fails-as-said" (subbed (Fails PlutusV4)) mismatch Accepts
        , both "sub-plutus-v3" (subbed (Runs PlutusV3)) (Refuses "UnsupportedScriptInSubTx")
        , both "mint-plutus" (minting v4) Accepts
-       , both "mint-plutus-fails-in-a-builtin" (minting (Divides PlutusV4)) mismatch
+       , both "mint-plutus-fails-in-a-builtin" (minting (Divides PlutusV4)) (Refuses "Caused by: divideInteger")
        ]
   where
     v3 = Runs PlutusV3

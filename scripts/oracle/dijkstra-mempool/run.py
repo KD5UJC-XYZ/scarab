@@ -5,7 +5,7 @@
     python3 scripts/oracle/dijkstra-mempool/run.py leios|12.0 [--record]
 
 The image with the build's packages comes first (README.md). The harness is compiled and run without a network,
-and not at all in an image whose package plan is not the recorded one (`cabal.project.freeze`).
+and not at all in an image whose package plan is not the recorded one (`cabal.project`, its freeze file and `sources.txt`).
 
 What the harness writes repeats the whole state after in every case. The fixture keeps of it what differs from the state
 before, `[bytes kept from its start, the bytes between in hex, bytes kept from its end]`, and `"same"` in a block where the
@@ -33,8 +33,8 @@ FIXTURES = {
 def measured(build: str) -> str:
     files = " ".join(f"/genesis/{era}-genesis.json" for era in ("byron", "shelley", "alonzo", "conway", "dijkstra"))
     script = (
-        f"cmp /src/{PLANS[build]}/cabal.project.freeze cabal.project.freeze >&2 || "
-        "{ echo 'the image has another package plan than the recorded one' >&2; exit 1; } && "
+        f"for f in cabal.project cabal.project.freeze sources.txt; do cmp /src/{PLANS[build]}/$f $f >&2 || "
+        "{ echo 'the image has another package plan than the recorded one' >&2; exit 1; }; done && "
         "cp /src/Main.hs harness/Main.hs && cp /src/harness.cabal harness/scarab-dijkstra-mempool-oracle.cabal && "
         "cabal build -v1 scarab-dijkstra-mempool-oracle --offline --extra-lib-dirs=/usr/local/lib >&2 && "
         f'"$(cabal list-bin scarab-dijkstra-mempool-oracle --offline)" {build} {files}'
