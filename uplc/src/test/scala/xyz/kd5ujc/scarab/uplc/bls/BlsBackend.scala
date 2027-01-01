@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.uplc.bls
 
 import cats.data.StateT
 import cats.syntax.all.*
+import java.security.MessageDigest
 import xyz.kd5ujc.scarab.codec.Bytes
 
 /** Why a BLS12-381 builtin refuses its arguments, as the reference tells the cases apart. */
@@ -64,6 +65,7 @@ trait BlsBackend:
       for
         (made, first) <- asked(query).run(Made(shares = true))
         _ <- unchanged(made)
+        _ <- longSumsReused(query, made)
         again <- asked(query).runA(made)
         _ <- Either.cond(
           first == again,
@@ -78,10 +80,6 @@ trait BlsBackend:
     * library may keep the bytes a point was read from, or its affine form for the second operand of
     * a sum, beside its own form of it. The other point is a third one, since the sum of two equal
     * points is a doubling and may read neither. Miller results are compared by `finalVerify`.
-    *
-    * A library may keep one more form of a point, which only its sums of many points and its Miller
-    * loops read. So the inputs of such a sum are also compared by a Miller loop each, and together
-    * by a second sum.
     */
   private def unchanged(made: Made): Result[Unit] =
     def same(what: String, equal: Result[Boolean]): Result[Unit] =
@@ -105,46 +103,83 @@ trait BlsBackend:
           miller(e).runA(Made(shares = false)).flatMap(finalVerify(l, _))
         )
       )
-      other1 <- g1.hashToGroup(Another, Bytes.empty)
-      other2 <- g2.hashToGroup(Another, Bytes.empty)
-      _ <- longSums(made.points1).traverse_(inputs =>
-        same("an input of a G1 sum", summed(g1, inputs, point1, millerLoop(_, other2)))
-      )
-      _ <- longSums(made.points2).traverse_(inputs =>
-        same("an input of a G2 sum", summed(g2, inputs, point2, millerLoop(other1, _)))
-      )
     yield ()
 
-  /** The distinct inputs of each sum of many points, with the values the sum was given. */
-  private def longSums[P](points: Map[PointExpr, P]): Vector[Vector[(PointExpr, P)]] =
+  /** A fault if an input of a sum of many points no longer gives what a fresh one does in a Miller
+    * loop or in a second such sum: a library may keep a form of a point that only these read. Each
+    * of the two is the first to read the inputs after a replay of its own, since another operation
+    * could make that form anew.
+    */
+  private def longSumsReused(query: BlsQuery, made: Made): Result[Unit] =
+    def replayed: Result[Made] = asked(query).runS(Made(shares = true))
+    def same(what: String, equal: Result[Boolean]): Result[Unit] =
+      equal.flatMap(Either.cond(_, (), BlsFault(s"$what was changed by the sum that took it")))
+    val sums1 = longSums(made.points1)
+    val sums2 = longSums(made.points2)
+    (for
+      other1 <- g1.hashToGroup(Another, Bytes.empty)
+      other2 <- g2.hashToGroup(Another, Bytes.empty)
+      forLoops <- replayed
+      _ <- sums1.traverse_(ps =>
+        same("a G1 point", looped(ps, forLoops.points1, point1, millerLoop(_, other2)))
+      )
+      _ <- sums2.traverse_(ps =>
+        same("a G2 point", looped(ps, forLoops.points2, point2, millerLoop(other1, _)))
+      )
+      forSums <- replayed
+      _ <- sums1.traverse_(ps =>
+        same("a G1 point", summed(g1, ps, forSums.points1, point1, other1))
+      )
+      _ <- sums2.traverse_(ps =>
+        same("a G2 point", summed(g2, ps, forSums.points2, point2, other2))
+      )
+    yield ()).unlessA(sums1.isEmpty && sums2.isEmpty)
+
+  /** The distinct inputs of each sum of many points. */
+  private def longSums[P](points: Map[PointExpr, P]): Vector[Vector[PointExpr]] =
     points.keys.toVector.collect {
-      case PointExpr.MultiScalarMul(_, ps) if ps.sizeIs >= BlsBackend.LongSum =>
-        ps.distinct.flatMap(p => points.get(p).map(p -> _))
+      case PointExpr.MultiScalarMul(_, ps) if ps.sizeIs >= BlsBackend.LongSum => ps.distinct
     }
 
-  /** Whether the inputs of a sum still give what fresh ones do, in a Miller loop and in a sum. The
-    * inputs are repeated up to a sum of many points, each with a scalar of full size.
+  private def afresh[P](make: PointExpr => Eval[P])(expr: PointExpr): Result[P] =
+    make(expr).runA(Made(shares = false))
+
+  private def looped[P](
+      inputs: Vector[PointExpr],
+      used: Map[PointExpr, P],
+      make: PointExpr => Eval[P],
+      loop: P => Result[Ml]
+  ): Result[Boolean] =
+    inputs.forallM(e =>
+      for
+        a <- used.get(e).traverse(loop)
+        b <- afresh(make)(e).flatMap(loop)
+        equal <- a.traverse(finalVerify(_, b))
+      yield equal.contains(true)
+    )
+
+  /** The second sum has the inputs and then `other` as often as makes it a sum of many points
+    * whatever the inputs are, infinity among them.
     */
   private def summed[P](
       group: BlsGroup[P],
-      inputs: Vector[(PointExpr, P)],
-      afresh: PointExpr => Eval[P],
-      loop: P => Result[Ml]
+      inputs: Vector[PointExpr],
+      used: Map[PointExpr, P],
+      make: PointExpr => Eval[P],
+      other: P
   ): Result[Boolean] =
-    val terms = inputs.size.max(BlsBackend.LongSum)
-    val scalars = Vector.iterate(BigInt(3).modPow(200, BlsCurve.R), terms)(_ * 3 % BlsCurve.R)
     def sum(ps: Vector[P]): Result[Bytes] =
-      group
-        .multiScalarMul(scalars, Vector.tabulate(terms)(i => ps(i % ps.size)))
-        .flatMap(group.compress)
+      val terms = ps ++ Vector.fill(BlsBackend.LongSum)(other)
+      group.multiScalarMul(terms.indices.toVector.map(scalar), terms).flatMap(group.compress)
     for
-      fresh <- inputs.traverse((e, _) => afresh(e).runA(Made(shares = false)))
-      used = inputs.map(_._2)
-      // before the sums, which could change the fresh inputs just as they changed the used ones
-      loops <- used.zip(fresh).forallM((p, q) => (loop(p), loop(q)).flatMapN(finalVerify))
-      a <- sum(used)
-      b <- sum(fresh)
-    yield loops && a == b
+      a <- sum(inputs.flatMap(used.get))
+      b <- inputs.traverse(afresh(make)).flatMap(sum)
+    yield a == b
+
+  /** Scalars of full size in no simple relation, so that two changed points do not cancel out. */
+  private def scalar(i: Int): BigInt =
+    val digest = MessageDigest.getInstance("SHA-256").digest(s"scalar $i".getBytes("US-ASCII"))
+    BigInt(1, digest).mod(BlsCurve.R)
 
   /** The message whose hash is the other point of [[unchanged]]; no case hashes it. */
   private val Another: Bytes = Bytes.wrap("another point".getBytes("US-ASCII"))

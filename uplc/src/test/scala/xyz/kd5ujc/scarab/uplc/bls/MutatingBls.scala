@@ -25,6 +25,8 @@ object MutatingBls:
     def valueFor(reader: Reader): A = kept.get.getOrElse(reader, value)
     def writeFor(reader: Reader, a: A): Unit =
       val _ = kept.updateAndGet(_.updated(reader, a))
+    def forget(reader: Reader): Unit =
+      val _ = kept.updateAndGet(_.removed(reader))
 
   /** The operand that is written to. */
   private enum Spoils:
@@ -127,6 +129,9 @@ object MutatingBls:
     def millerLoop(a: P1, b: P2): Result[Ml] =
       val loop = ScarabBls.millerLoop(a.valueFor(Reader.Loop), b.valueFor(Reader.Loop))
       if spoils == Spoils.LoopG1 then ScarabBls.g1.neg(a.value).foreach(a.write)
+      // a loop makes the form that long sums read anew, so that only a sum made before it is wrong
+      a.forget(Reader.LongSum)
+      b.forget(Reader.LongSum)
       // the loop's running point ends at a multiple of the operand by the curve's parameter
       if spoils == Spoils.LoopG2 then
         ScarabBls.g2.scalarMul(BlsCurve.X, b.value, bounded = false).foreach(b.write)
