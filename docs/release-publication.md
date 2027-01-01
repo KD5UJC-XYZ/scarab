@@ -110,8 +110,8 @@ into the release branch since its last release that came from `dev`, with the pu
 replaces it, into `dev`. Before the release is approved, the reviewer finds each one in the files of the proposal's own
 commit: a pull request that `dev` merged after that commit is not in the release.
 
-The next proposal on `dev` needs a version that the urgent one did not take (`next_version`), and after an urgent stable
-release its baseline stays the last stable release that `dev` holds.
+The next proposal on `dev` needs a version that the urgent one did not take and that is not below it
+(`next_version`), and after an urgent stable release its baseline stays the last stable release that `dev` holds.
 
 A merge without a new proposal releases nothing: the request's run fails and says why.
 

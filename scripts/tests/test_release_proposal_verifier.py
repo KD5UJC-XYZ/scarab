@@ -355,6 +355,15 @@ class PromotionTests(unittest.TestCase):
         main = self.main
         proposal, joined = join('0.2.0-alpha.2', {**more, 'changes/9-fix.md': '### Fixed (node, #9)\n\n- Urgent.\n'})
         self.assertEqual(self.check('joined', joined, urgent), [proposal])
+        # an urgent release that took a higher version is followed by none below it, unless it was given up
+        taken = {'version': '0.3.0', 'source': fix, 'fragmentPlan': {'inputs': []}}
+        receipt = json.loads(fx.git('show', f'{proposal}:.release/proposal.json'))
+        with self.assertRaisesRegex(ValueError, '0.2.0-alpha.2 is below the 0.3.0 that the branch holds'):
+            verifier.require_successor(self.repo, receipt, taken)
+        verifier.require_successor(self.repo, {**receipt, 'version': '0.10.0-alpha.0'}, taken)
+        fx.git('checkout', '-q', '-B', 'restored', receipt['source'])
+        restored = fx.commit({'.release/changelog/0.3.0.json': {'state': 'restored'}})
+        verifier.require_successor(self.repo, {**receipt, 'source': restored}, taken)
         main = promote(proposal)
         tip = merge(urgent, joined)
         self.assertIn('v0.2.0-alpha.2', ask())

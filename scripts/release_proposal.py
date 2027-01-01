@@ -87,7 +87,14 @@ def proposal_at(repo, commit):
 def require_successor(repo, receipt, held):
     """A proposal that takes the place of `held` on a branch loses nothing of it: it was made from a later source, or, off
     that line, it has every changelog fragment that `held` had, unchanged, and that no stable release before its own start published.
-    So a proposal from before an urgent fix cannot be released after it."""
+    So a proposal from before an urgent fix cannot be released after it. Nor is its version, suffix aside, below that of
+    `held`, unless the preparation of that one was given up; the coordinator holds a proposal to the same of its source."""
+    prepared = f".release/changelog/{held['version']}.json"
+    given_up = (exists(repo, receipt["source"], prepared)
+                and json.loads(fragments.blob(repo, receipt["source"], prepared)).get("state") != "pending-publication")
+    numbers = [[int(number) for number in each["version"].split("-")[0].split(".")] for each in (receipt, held)]
+    require(given_up or numbers[0] >= numbers[1],
+            f"the proposal of {receipt['version']} is below the {held['version']} that the branch holds: select the next version")
     if is_ancestor(repo, held["source"], receipt["source"]):
         return
     baseline = receipt["authority"]["source"]
