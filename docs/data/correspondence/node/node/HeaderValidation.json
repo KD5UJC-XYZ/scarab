@@ -36,7 +36,7 @@
  "entries": {
   "def node.Praos2Headers#inRange": {
    "class": "Mirror",
-   "digest": "72dbb55ed4b131a4",
+   "digest": "bcd7bee37f973e0c",
    "evidence": [
     "DijkstraHeaderRulesSuite"
    ],
@@ -57,7 +57,7 @@
   },
   "def node.Praos2Headers#leiosView": {
    "class": "Mirror",
-   "digest": "ea875c3930eddd0e",
+   "digest": "76ac3417f860724f",
    "note": "Read the Leios part of the slot’s immutable ledger forecast. A forecastable non-Leios era gives no Leios view, distinct from being outside the forecast range.",
    "structure": "same",
    "upstream": [

@@ -8,6 +8,7 @@ import io.circe.Json
 import io.circe.syntax.*
 import munit.Assertions.{assert, fail}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.ShelleyEntry
 import xyz.kd5ujc.scarab.consensus.state.{MirrorClock, MirrorState, MirrorStep, Placement}
 import xyz.kd5ujc.scarab.ledger.{Block, Prepared, StorageError}
 import xyz.kd5ujc.scarab.ledger.era.EraBlockBody
@@ -82,9 +83,17 @@ object EraBodies:
         IO.defer {
           val resident = MirrorStep.mapUtxo(state)(_.withResident(fetched))
           // the configuration and constants of the chain within Shelley, its geometry resolved
-          // from the first Shelley epoch, as `MirrorRules` takes them (`NodeRules.entry`)
-          val entry = NodeRules
-            .entry(resident.consensus.byron, header, setup.praos, setup.globals, setup.byronConfig)
+          // from the first Shelley epoch, as `MirrorRules` takes them (`ShelleyEntry.of`)
+          val chain = resident.consensus.byron
+          val entry = ShelleyEntry
+            .of(
+              chain.firstShelleyEpoch,
+              chain.ledger,
+              header,
+              setup.praos,
+              setup.globals,
+              setup.byronConfig
+            )
             .fold(e => fail(s"entry: $e"), identity)
           val (config, constants) = (entry.configuration, entry.constants)
           val geometry = config.geometry

@@ -14,8 +14,9 @@ block of that batch is fetched. The candidate chain of a session is thereby a ch
 headers (`HeaderChain`: the join point, the header state there and the header state after every
 header announced since, with rollbacks and pruning).
 
-**What is checked** (`NodeHeaderRules`, pure; the same consensus functions used for the
-block): Byron PBFT and its delegation forecast; first-Shelley handover; and the Shelley-based
+**What is checked** (`NodeHeaderRules`, pure, which picks the rule by the ledger's era, `ByronHeaderRules` or
+`ShelleyHeaderRules` of `consensus`, and for a Dijkstra header of the Leios and 12.0 builds
+`Praos2Headers`; the same consensus functions used for the block): Byron PBFT and its delegation forecast; first-Shelley handover; and the Shelley-based
 envelope (era, protocol version, header and body limits), VRF proof and leader threshold,
 operational certificate, KES signature, certificate counter and nonce evolution. TPraos also
 checks its overlay schedule and both VRF proofs. `NodeHeaderState` distinguishes the Byron

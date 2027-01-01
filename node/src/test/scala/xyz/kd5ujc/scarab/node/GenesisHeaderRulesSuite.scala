@@ -6,7 +6,7 @@ import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import java.nio.file.{Files, Path}
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.consensus.{BlockRef, HeaderRules}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, HeaderRules, ShelleyEntry}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.ledger.{Block, Header, HeaderError, HeaderStructureProblem}
 import xyz.kd5ujc.scarab.ledger.byron.ByronLedger
@@ -294,11 +294,19 @@ class GenesisHeaderRulesSuite extends FunSuite:
       case h: Header.Shelley => h
       case _                 => fail("expected Shelley")
     val check = rules(c)
-    val first = xyz.kd5ujc.scarab.node.NodeRules
-      .entry(anchor.consensus.byron, h, c.setup.praos, c.setup.globals, c.setup.byronRules)
+    val chain = anchor.consensus.byron
+    val first = ShelleyEntry
+      .of(
+        chain.firstShelleyEpoch,
+        chain.ledger,
+        h,
+        c.setup.praos,
+        c.setup.globals,
+        c.setup.byronRules
+      )
       .fold(e => fail(e.toString), identity) match
-      case NodeRules.Entry.Entering(first, _, _, _) => first
-      case _                                        => fail("expected entry")
+      case ShelleyEntry.Entering(first, _, _, _) => first
+      case _                                     => fail("expected entry")
     val geometry = c.setup.geometry.resolved(first)
     val limit = geometry.firstSlot(first) + geometry.stabilityWindow.toBigInt
     val tooLate = h.copy(slot = limit)

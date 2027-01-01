@@ -12,14 +12,13 @@ import xyz.kd5ujc.scarab.ledger.LedgerView
 import xyz.kd5ujc.scarab.ledger.StakeView
 import xyz.kd5ujc.scarab.ledger.*
 import xyz.kd5ujc.scarab.plutus.ExUnits
-import xyz.kd5ujc.scarab.ledger.byron.{ByronLedger, ByronLedgerState}
+import xyz.kd5ujc.scarab.ledger.byron.ByronLedger
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, ProtocolState}
 import xyz.kd5ujc.scarab.node.read.{ChainRead, InEra}
 
 /** What the block rules of the node share: decoding a block for the rules, the events a block makes
-  * visible between two states, the Byron prefix of a chain (its entry into Shelley and the Byron
-  * step) and the header checks. The rules themselves are [[MirrorRules]] (the old rules, on the
-  * node's flat state, were removed at J2.9).
+  * visible between two states, the Byron step and the header checks. The rules themselves are
+  * [[MirrorRules]] (the old rules, on the node's flat state, were removed at J2.9).
   */
 object NodeRules:
   /** Decode a Shelley-based block and its transactions as the rules of its era read them, in the
@@ -113,69 +112,6 @@ object NodeRules:
       (),
       BlockFailure.BlockExUnitsTooBig(units, params.maxBlockExUnits)
     )
-
-  /** How a Shelley-based block meets the chain's Byron prefix, with the configuration and the
-    * constants from then on: the epoch the chain enters Shelley is the configured one or, on a
-    * public network, the one the Byron ledger's update state decided, and the configuration and the
-    * globals are those of the resolved epoch history. Chains that start in Shelley pass through
-    * untouched.
-    */
-  enum Entry:
-    /** The chain is in Shelley already, its first epoch known (or it started there). */
-    case Within(config: PraosConfig, globals: LedgerGlobals)
-
-    /** This block is the first of Shelley: the Byron ledger it ends with, the epoch the chain
-      * enters Shelley in, and the configuration and constants from then on.
-      */
-    case Entering(
-        first: BigInt,
-        ledger: ByronLedgerState,
-        config: PraosConfig,
-        globals: LedgerGlobals
-    )
-
-    def configuration: PraosConfig = this match
-      case Within(c, _)         => c
-      case Entering(_, _, c, _) => c
-
-    def constants: LedgerGlobals = this match
-      case Within(_, g)         => g
-      case Entering(_, _, _, g) => g
-
-  /** The entry of the chain into Shelley that the Shelley-based block `header` makes, from the
-    * chain-follow state `byron` (the first Shelley epoch, once learned, and the Byron ledger).
-    */
-  def entry(
-      byron: ByronState,
-      header: Header.Shelley,
-      config: PraosConfig,
-      globals: LedgerGlobals,
-      rules: Option[ByronRules.Config]
-  ): Either[BlockFailure, Entry] =
-    def resolve(first: BigInt) =
-      (config.copy(geometry = config.geometry.resolved(first)), globals.copy(firstEpoch = first))
-    byron.firstShelleyEpoch match
-      case Some(first) =>
-        val (cfg, glob) = resolve(first)
-        Right(Entry.Within(cfg, glob))
-      case None =>
-        (rules, byron.ledger) match
-          case (Some(r), Some(ledger)) =>
-            for
-              first <- r.configuredShelleyEpoch
-                .orElse(ByronLedger.transition(r.ledger, ledger))
-                .toRight(
-                  BlockFailure.TransitionUndecided(header.era)
-                )
-              (cfg, glob) = resolve(first)
-              epoch = cfg.geometry.epochOf(header.slot)
-              _ <- Either.cond(
-                epoch >= first && ledger.lastSlot < cfg.geometry.firstSlot(first),
-                (),
-                BlockFailure.ShelleyBeforeTransition(epoch, first, ledger.lastSlot)
-              )
-            yield Entry.Entering(first, ledger, cfg, glob)
-          case _ => Right(Entry.Within(config, globals))
 
   /** The Byron chain-follow state and the follow state after a Byron block (Byron has no new-epoch
     * state). A Byron block after a Shelley-based one is refused.

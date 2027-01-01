@@ -13,6 +13,7 @@ import java.nio.file.{Files, Path as JPath}
 import java.security.MessageDigest
 import munit.Assertions
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.consensus.ShelleyEntry
 import xyz.kd5ujc.scarab.consensus.state.{ConsensusMirrorEnv, MirrorClock, MirrorStep, Placement}
 import xyz.kd5ujc.scarab.ledger.{StorageError, TxIn, TxOut, Utxo}
 import xyz.kd5ujc.scarab.ledger.era.conway.ConwayBlock
@@ -150,8 +151,9 @@ object PreviewRuleBench extends IOApp.Simple with Assertions:
                   // resolved from the first Shelley epoch, and the clock, as `MirrorRules` takes
                   // them
                   val entry = checked(
-                    NodeRules.entry(
-                      mirror.consensus.byron,
+                    ShelleyEntry.of(
+                      mirror.consensus.byron.firstShelleyEpoch,
+                      mirror.consensus.byron.ledger,
                       header,
                       setup.praos,
                       setup.globals,

@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
-import xyz.kd5ujc.scarab.consensus.{BlockRef, FollowerEvent}
+import xyz.kd5ujc.scarab.consensus.{BlockRef, ByronForecast, FollowerEvent, ShelleyEntry}
 import xyz.kd5ujc.scarab.consensus.state.MirrorState
 import xyz.kd5ujc.scarab.node.read.ChainRead.given
 import xyz.kd5ujc.scarab.node.read.InEra
@@ -223,8 +223,9 @@ class ByronPreprodSuite extends CatsEffectSuite:
   }
 
   test("a first Shelley epoch outside Word64 never reaches the hand-over: the header precedes it") {
-    // `SessionEnd`'s `StateFaultInHeader` is an invariant: the hand-over converts the first epoch
-    // to an `EpochNo` only after this check, which bounds it by the epoch of a `Word64` slot
+    // the hand-over converts the first epoch to an `EpochNo`: a block's entry makes this check
+    // before it, and a header's forecast stays in Byron before the first Shelley slot, which is
+    // what `SessionEnd`'s `StateFaultInHeader` rests on
     val byronState = states(byronCount).consensus.byron
     val header = blocks(byronCount).header match
       case h: Header.Shelley => h
@@ -235,11 +236,28 @@ class ByronPreprodSuite extends CatsEffectSuite:
       shelley <- List(header, last)
     do
       val rules = setup.byronRules.map(_.copy(configuredShelleyEpoch = Some(first)))
-      val entry = NodeRules.entry(byronState, shelley, setup.praos, setup.globals, rules)
+      val entry = ShelleyEntry.of(
+        byronState.firstShelleyEpoch,
+        byronState.ledger,
+        shelley,
+        setup.praos,
+        setup.globals,
+        rules
+      )
       assert(
         entry.left.exists(_.isInstanceOf[BlockFailure.ShelleyBeforeTransition]),
         s"first $first, slot ${shelley.slot}: $entry"
       )
+    val forecast = for
+      byron <- setup.byronRules
+      ledger <- byronState.ledger
+    yield ByronForecast.at(
+      setup.praos.geometry,
+      byron.copy(configuredShelleyEpoch = Some(BigInt(2).pow(64))),
+      ledger,
+      last.slot
+    )
+    assertEquals(forecast.map(_.era), Some(Era.Byron))
   }
 
   test("the header and body of a Byron block are bound: a changed update payload is refused") {

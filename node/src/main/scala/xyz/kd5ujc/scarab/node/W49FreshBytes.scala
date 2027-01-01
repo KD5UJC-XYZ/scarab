@@ -100,7 +100,7 @@ private[node] object W49FreshBytes:
                   ) + view.maxEbReferencesSize.toLong + view.maxEbTxsSize.toLong
                 )
               case Praos2Headers.Forecast.WithoutLeios(_, end) =>
-                rules.inRange(globals, tip, slot, end, None).toOption.filter(identity).map { _ =>
+                rules.inRange(globals, tip, slot, end).toOption.filter(identity).map { _ =>
                   ledger.forecastParams(globals, slot).maxBlockBodySize
                 }
             }

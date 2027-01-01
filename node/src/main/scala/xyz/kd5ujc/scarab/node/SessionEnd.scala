@@ -155,9 +155,9 @@ object SessionEnd:
     *     ([[xyz.kd5ujc.scarab.ledger.GenesisSchema]]);
     *   - a configured first epoch is a `Word64` once the configuration is read ([[NodeConfig]], as
     *     the reference's `EpochNo`);
-    *   - the hand-over is entered only for a header whose epoch, of a `Word64` slot, is at least
-    *     the first one ([[NodeRules.entry]]), whether the configuration or the Byron ledger's
-    *     update state names it.
+    *   - the hand-over is entered only for a header whose `Word64` slot is at least the first
+    *     Shelley one ([[xyz.kd5ujc.scarab.consensus.ByronForecast.at]]), whether the configuration
+    *     or the Byron ledger's update state names its epoch.
     */
   private object StateFaultInHeader:
     def unapply(error: PeerError): Option[ChainError] = error match
