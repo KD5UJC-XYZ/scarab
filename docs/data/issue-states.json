@@ -71,7 +71,7 @@
   "70": ["closed", "completed", false],
   "71": ["closed", "completed", false],
   "72": ["closed", "completed", false],
-  "73": ["open", "", false],
+  "73": ["closed", "completed", false],
   "74": ["closed", "completed", false],
   "75": ["open", "", false],
   "76": ["open", "", false],
@@ -159,6 +159,7 @@
   "796": ["open", "", false],
   "808": ["open", "", false],
   "893": ["closed", "completed", false],
+  "941": ["open", "", false],
   "1037": ["open", "", false]
  }
 }
