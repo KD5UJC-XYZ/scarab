@@ -14,7 +14,7 @@
 
 enum { MAXN = 800, POOL = 16, LIBS = 8 };
 typedef struct {
-  const char *name;
+  const char *name, *file;
   size_t s1, s2, sm;
 #define F(r, n, ...) r (*n) (__VA_ARGS__);
 #define ALL                                                                                                  \
@@ -61,6 +61,8 @@ static void load(Lib *l, const char *path) {
   if (!init || !name || !sizes || init()) die("init", path);
   size_t s[3];
   sizes(s);
+  const char *slash = strrchr(path, '/');
+  l->file = slash ? slash + 1 : path;
   l->name = name(); l->s1 = s[0]; l->s2 = s[1]; l->sm = s[2];
   l->p1 = aligned_alloc(64, block(MAXN * s[0]));
   l->p2 = aligned_alloc(64, block(MAXN * s[1]));
@@ -163,7 +165,7 @@ static void bench(Lib *ls, int n, double seconds) {
     for (int j = 0; j < n; j++) {
       qsort(t[j], SAMPLES, sizeof(double), ascending);
       printf("{\"op\":\"%s\",\"lib\":\"%s\",\"ns\":%.1f,\"p10\":%.1f,\"p90\":%.1f,\"reps\":%zu}\n", names[op],
-             ls[j].name, t[j][SAMPLES / 2], t[j][SAMPLES / 10], t[j][SAMPLES * 9 / 10], reps[j]);
+             ls[j].file, t[j][SAMPLES / 2], t[j][SAMPLES / 10], t[j][SAMPLES * 9 / 10], reps[j]);
     }
     fflush(stdout);
   }
