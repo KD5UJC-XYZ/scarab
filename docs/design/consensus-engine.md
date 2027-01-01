@@ -390,7 +390,8 @@ changes the decoder's input.
 **As built (the move).** `ByronHeaderRules.prepare` takes the ledger, its tip, the header, the verdict of the envelope of every
 era and the chain-dependent state after the header's parent (`Parent`), and answers with the state after the header (`Next`), for a
 Shelley-based header with the first Shelley epoch. Both name no block: the parent and the new tip stay the caller's.
-The rules of a build with Praos2 are not asked, as `node` checks every Dijkstra header of such a build before it calls here.
+On Leios and 12.0, `node` checks every Dijkstra header with Praos2's rules before it would call here; the headers of the other eras come here
+on every build.
 
 **In the engine**, cases are added and none changes:
 

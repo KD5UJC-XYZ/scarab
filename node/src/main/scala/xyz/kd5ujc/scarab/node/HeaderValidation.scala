@@ -693,11 +693,11 @@ private[node] object Praos2Headers:
     /** A slot outside the vocabulary's words. */
     case Vocabulary(error: VocabError)
 
-  /** The rules of a Dijkstra header in `build`: Praos2's in the Leios build, whose Dijkstra header
-    * is the Leios header (`ShelleyProtocolHeader (Praos2 c) = Leios.Header c`,
-    * `Protocol/Praos2.hs:57`, ouroboros-consensus 2416493b); none in the release lines, whose
-    * Dijkstra runs Praos on Conway's header and which this node never enters (their Dijkstra
-    * headers keep the refusal of every other era's path).
+  /** The rules of a Dijkstra header in `build`: Praos2's in the Leios build and in 12.0, whose
+    * Dijkstra header is the Leios header (`ShelleyProtocolHeader (Praos2 c) = Leios.Header c`,
+    * `Protocol/Praos2.hs:57`, ouroboros-consensus 2416493b; `:75` at 12.0's ea09ca5b); none in 11.1
+    * and 11.2, whose Dijkstra runs Praos on Conway's header and which this node never enters (their
+    * Dijkstra headers keep the refusal of every other era's path).
     */
   def of(build: ReferenceBuild): Option[Praos2Headers] = build match
     case ReferenceBuild.Leios | ReferenceBuild.Release12_0       => Some(Praos2Headers())
