@@ -4,6 +4,7 @@
 {-# LANGUAGE NumericUnderscores #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE PackageImports #-}
+{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 
@@ -20,16 +21,21 @@ import Cardano.Crypto.DSIGN (deriveVerKeyDSIGN, genKeyDSIGN, signedDSIGN)
 import Cardano.Crypto.Hash (castHash)
 import Cardano.Crypto.Seed (mkSeedFromBytes)
 import Cardano.Ledger.Alonzo.Genesis (AlonzoGenesis)
-import Cardano.Ledger.BaseTypes (EpochNo (..), Globals (..), Network (..), StrictMaybe (..), mkTxIxPartial, textToUrl)
+import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
+import Cardano.Ledger.Alonzo.Tx (hashScriptIntegrity, mkScriptIntegrity)
+import Cardano.Ledger.Alonzo.TxWits (AlonzoEraTxWits (..), Redeemers (..), TxDats (..))
+import Cardano.Ledger.Api.Tx.Out (dataHashTxOutL, referenceScriptTxOutL)
+import Cardano.Ledger.BaseTypes (EpochNo (..), Exclusive (..), Globals (..), Inclusive (..), Network (..), StrictMaybe (..), mkTxIxPartial, textToUrl)
 import Cardano.Ledger.Address (DirectDeposits (..))
-import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..))
-import Cardano.Ledger.Api.Tx.Body (currentTreasuryValueTxBodyL, networkIdTxBodyL, proposalProceduresTxBodyL, referenceInputsTxBodyL, treasuryDonationTxBodyL, vldtTxBodyL, votingProceduresTxBodyL)
+import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..), pattern RequireTimeExpire, pattern RequireTimeStart)
+import Cardano.Ledger.Api.Tx.Body (collateralInputsTxBodyL, collateralReturnTxBodyL, currentTreasuryValueTxBodyL, mintTxBodyL, networkIdTxBodyL, proposalProceduresTxBodyL, referenceInputsTxBodyL, scriptIntegrityHashTxBodyL, totalCollateralTxBodyL, treasuryDonationTxBodyL, vldtTxBodyL, votingProceduresTxBodyL)
 import Cardano.Ledger.Binary (DecCBOR (..), EncCBOR, decodeFullAnnotator, serialize')
 import qualified Cardano.Ledger.Binary.Plain as Plain
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.Genesis (ConwayGenesis)
 import Cardano.Ledger.Conway.Governance (Anchor (..), GovAction (..), GovActionId (..), GovActionIx (..), ProposalProcedure (..), Vote (..), Voter (..), VotingProcedure (..), VotingProcedures (..))
 import qualified Cardano.Ledger.Conway.Rules as Conway
+import Cardano.Ledger.Conway.PParams (ConwayEraPParams (..))
 import Cardano.Ledger.Conway.TxCert
 import Cardano.Ledger.DRep (DRep (..))
 import Cardano.Ledger.Hashes (unsafeMakeSafeHash)
@@ -37,9 +43,13 @@ import Cardano.Ledger.Core hiding (Value)
 import Cardano.Ledger.Credential (Credential (..), StakeReference (..))
 import Cardano.Ledger.Dijkstra (DijkstraEra)
 import Cardano.Ledger.Dijkstra.Genesis (DijkstraGenesis)
+import Cardano.Ledger.Dijkstra.Scripts (AccountBalanceInterval (..), AccountBalanceIntervals (..), DijkstraPlutusPurpose (..), pattern RequireGuard)
 import Cardano.Ledger.Dijkstra.TxBody (DijkstraEraTxBody (..))
 import Cardano.Ledger.Dijkstra.Tx (Tx (MkDijkstraTx), decodeDijkstraTopTxInBlock)
 import Cardano.Ledger.Genesis (NoGenesis (..))
+import Cardano.Ledger.Mary.Value (AssetName, MaryValue (..), MultiAsset (..), PolicyID (..), mkAssetName)
+import Cardano.Ledger.Plutus (Data (..), ExUnits (..), Language (..), hashData)
+import Cardano.Ledger.Shelley.Scripts (pattern RequireAllOf, pattern RequireAnyOf, pattern RequireSignature)
 import Cardano.Ledger.Keys (DSIGN, VKey (..), WitVKey (..), asWitness)
 import Cardano.Ledger.Shelley.API (applyTickNoEvents)
 import Cardano.Ledger.Shelley.API.Mempool (ApplyTxError, MempoolTx, applyTxWithFullValidation, mkMempoolEnv, mkMempoolState)
@@ -74,7 +84,9 @@ import qualified Data.Sequence.Strict as SSeq
 import qualified Data.Set as Set
 import Data.Text (Text)
 import qualified Data.Text.Encoding as Text
-import Data.Word (Word8)
+import Data.Typeable (Typeable)
+import Data.Word (Word32, Word8)
+import qualified PlutusLedgerApi.Common as P
 import Lens.Micro ((%~), (&), (.~), (^.))
 import System.Environment (getArgs)
 import System.Exit (die)
@@ -125,6 +137,10 @@ globalsOf sg =
 -- constructor its failures must show.
 data Expect = Accepts | Refuses String | Malformed
 
+-- | Whose ledger this is: in a few cases the two answer differently.
+data Build = Leios | Release12
+  deriving (Eq)
+
 data Case = Case
   { name :: Text
   , submission :: BS.ByteString
@@ -135,7 +151,11 @@ data Case = Case
 
 -- | The transaction as a client submits it, and as a block holds it.
 forms :: Tx TopTx E -> (BS.ByteString, BS.ByteString)
-forms tx = (BS.concat [BS.singleton 0x83, body, wits, nil], BS.concat [BS.singleton 0x84, body, wits, nil, BS.singleton 0xf5])
+forms = flagged True
+
+-- | The same, with the block's flag as given.
+flagged :: Bool -> Tx TopTx E -> (BS.ByteString, BS.ByteString)
+flagged valid tx = (BS.concat [BS.singleton 0x83, body, wits, nil], BS.concat [BS.singleton 0x84, body, wits, nil, BS.singleton (if valid then 0xf5 else 0xf4)])
   where
     body = enc (tx ^. bodyTxL)
     wits = enc (tx ^. witsTxL)
@@ -147,10 +167,10 @@ both n tx expected = apart n tx expected expected
 apart :: Text -> Tx TopTx E -> Expect -> Expect -> Case
 apart n tx = Case n s b where (s, b) = forms tx
 
--- | The outputs every case starts from: ten of ten ada and three of a million, `alice`'s.
+-- | The outputs every case starts from: ten of ten ada and three of a million, `alice`'s, and those of `scriptOutputs`.
 utxo :: Network -> UTxO E
 utxo network =
-  UTxO (Map.fromList [(funds n, mkBasicTxOut (keyAddress network alice) (inject (Coin v))) | (n, v) <- [(n, 10_000_000) | n <- [0 .. 9]] <> [(n, million) | n <- [10 .. 12]]])
+  UTxO . (<> Map.fromList (scriptOutputs network)) $ (Map.fromList [(funds n, mkBasicTxOut (keyAddress network alice) (inject (Coin v))) | (n, v) <- [(n, 10_000_000) | n <- [0 .. 9]] <> [(n, million) | n <- [10 .. 12]]])
 
 -- | Spends the inputs, pays `bob` the value and leaves the fee.
 paying :: Network -> [TxIn] -> Coin -> Coin -> TxBody TopTx E
@@ -168,8 +188,8 @@ sub network keys input value =
       & inputsTxBodyL .~ Set.singleton input
       & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject value))
 
-cases :: Network -> [Case]
-cases network =
+cases :: Build -> PParams E -> Network -> [Case]
+cases build pp network =
   [ both "payment" good Accepts
   , both "payment-unsigned" (mkBasicTx body) (Refuses "MissingVKeyWitnessesUTXOW")
   , both "payment-signed-by-another" (signed [bob] (mkBasicTx body)) (Refuses "MissingVKeyWitnessesUTXOW")
@@ -196,6 +216,9 @@ cases network =
   , Case "a-byte-too-few" (BS.init goodSubmission) (BS.init goodBlock) Malformed Malformed
   ]
     <> entities network
+    <> natives pp network
+    <> plutuses build pp network
+    <> balances network
   where
     pay ins value fee = paying network ins (Coin value) (Coin fee)
     ok = signed [alice] . mkBasicTx
@@ -325,6 +348,311 @@ entities network =
                 mkBasicTxBody & inputsTxBodyL .~ Set.singleton (funds 1) & outputsTxBodyL .~ SSeq.singleton (to network 10_000_000)
             ]
 
+data Lock = Runs Language | Fails Language | Native (NativeScript E)
+
+-- | The script itself. The two Plutus ones are the shortest that take the arguments of an output with a datum and
+-- give unit or the error.
+scriptOf :: Lock -> Script E
+scriptOf = \case
+  Runs l -> plutus l (if l < PlutusV3 then [0x46, 1, 0, 0, 0x22, 0x24, 0x99] else [0x45, 1, 1, 0, 0x24, 0x99])
+  Fails l -> plutus l (if l < PlutusV3 then [0x46, 1, 0, 0, 0x22, 0x26, 0x01] else [0x45, 1, 1, 0, 0x26, 0x01])
+  Native n -> fromNativeScript n
+
+-- | The script of these bytes, by the ledger's own reader.
+plutus :: Language -> [Word8] -> Script E
+plutus l = plutusOf l . BS.pack
+
+plutusOf :: Language -> BS.ByteString -> Script E
+plutusOf l bytes =
+  either (error . show) id . decodeFullAnnotator (eraProtVerLow @E) "Script" decCBOR . LBS.fromStrict $
+    BS.concat [BS.pack [0x82, fromIntegral (fromEnum l) + 1], enc bytes]
+
+datum :: Data E
+datum = Data (P.I 42)
+
+lockedBy :: Network -> Lock -> TxOut E
+lockedBy network l =
+  mkBasicTxOut (Addr network (ScriptHashObj (hashScript (scriptOf l))) StakeRefNull) (inject (Coin 10_000_000)) & case l of
+    Native _ -> id
+    _ -> dataHashTxOutL .~ SJust (hashData datum)
+
+-- | `alice`'s output that holds the script.
+holding :: Network -> Script E -> TxOut E
+holding network s = mkBasicTxOut (keyAddress network alice) (inject (Coin 10_000_000)) & referenceScriptTxOutL .~ SJust s
+
+ofBob, early, late, guarded, guardedByScript, nothing, never :: NativeScript E
+ofBob = RequireSignature (hashKey (vkey bob))
+early = RequireTimeExpire (SlotNo 20)
+late = RequireTimeStart (SlotNo 5)
+guarded = RequireGuard (credential bob)
+guardedByScript = RequireGuard (ScriptHashObj (hashScript (scriptOf (Native nothing))))
+nothing = RequireAllOf mempty
+never = RequireAnyOf mempty
+
+locks :: [(Word8, Lock)]
+locks =
+  zip [20 ..] (map Runs languages)
+    <> zip [30 ..] (map Fails languages)
+    <> zip [40 ..] (map Native [ofBob, early, late, guarded, guardedByScript])
+
+languages :: [Language]
+languages = [PlutusV1, PlutusV2, PlutusV3, PlutusV4]
+
+scriptOutputs :: Network -> [(TxIn, TxOut E)]
+scriptOutputs network =
+  [(funds n, lockedBy network l) | (n, l) <- locks] <> [(funds 50, holding network (scriptOf (Runs PlutusV4)))]
+
+-- | The input locked by the script.
+lockOf :: Lock -> TxIn
+lockOf l = funds (fromJust (lookup (hashScript (scriptOf l)) [(hashScript (scriptOf other), n) | (n, other) <- locks]))
+
+-- | What a transaction gives to its scripts.
+data Given = Given
+  { provided :: [Script E]
+  , redeemed :: [DijkstraPlutusPurpose AsIx E]
+  , data' :: [Data E]
+  , used :: [Language]
+  , units :: ExUnits
+  }
+
+given :: Given
+given = Given [] [] [] [] (ExUnits 200_000 200_000_000)
+
+-- | An unsigned transaction with these witnesses and the hash over them.
+scripting :: Typeable l => PParams E -> Given -> TxBody l E -> Tx l E
+scripting pp g body = bare & bodyTxL . scriptIntegrityHashTxBodyL .~ (hashScriptIntegrity <$> mkScriptIntegrity pp bare (Set.fromList (used g)))
+  where
+    bare =
+      mkBasicTx body
+        & witsTxL . scriptTxWitsL .~ Map.fromList [(hashScript x, x) | x <- provided g]
+        & witsTxL . rdmrsTxWitsL .~ Redeemers (Map.fromList [(r, (Data (P.I 1), units g)) | r <- redeemed g])
+        & witsTxL . datsTxWitsL .~ TxDats (Map.fromList [(hashData d, d) | d <- data' g])
+
+spending :: Word32 -> DijkstraPlutusPurpose AsIx E
+spending = DijkstraSpending . AsIx
+
+-- | Native scripts and guards.
+natives :: PParams E -> Network -> [Case]
+natives pp network =
+  [ both "native-signature" (spend ofBob [bob] id) Accepts
+  , both "native-signature-missing" (spend ofBob [] id) (Refuses "ScriptWitnessNotValidatingUTXOW")
+  , both "native-expire" (spend early [] (vldtTxBodyL .~ ValidityInterval SNothing (SJust (SlotNo 20)))) Accepts
+  , both "native-expire-open" (spend early [] id) (Refuses "ScriptWitnessNotValidatingUTXOW")
+  , both "native-start" (spend late [] (vldtTxBodyL .~ ValidityInterval (SJust (SlotNo 5)) SNothing)) Accepts
+  , both "native-start-open" (spend late [] id) (Refuses "ScriptWitnessNotValidatingUTXOW")
+  , both "native-guard" (spend guarded [bob] (guards [credential bob])) Accepts
+  , both "native-guard-absent" (spend guarded [bob] id) (Refuses "ScriptWitnessNotValidatingUTXOW")
+  , both "native-guard-unsigned" (spend guarded [] (guards [credential bob])) (Refuses "MissingVKeyWitnessesUTXOW")
+  , both "native-guard-script" (spendWith [nothing] guardedByScript [] (guards [scripted nothing])) Accepts
+  , both "native-guard-script-missing" (spend guardedByScript [] (guards [scripted nothing])) (Refuses "MissingScriptWitnessesUTXOW")
+  , both "native-script-missing" (signed [] (mkBasicTx (base ofBob))) (Refuses "MissingScriptWitnessesUTXOW")
+  , both "native-script-extraneous" (spendWith [never] ofBob [bob] id) (Refuses "ExtraneousScriptWitnessesUTXOW")
+  , both "guard-fails" (plain [never] [] (guards [scripted never])) (Refuses "ScriptWitnessNotValidatingUTXOW")
+  , both "guard-redundant" (plain [] [bob] (guards [credential bob])) Accepts
+  , both "guards-two" (plain [nothing] [bob] (guards [credential bob, scripted nothing])) Accepts
+  , both "required-guard" (plain [] [bob] (guards [credential bob] . required [(credential bob, SNothing)])) Accepts
+  , both "required-guard-absent" (plain [] [] (required [(credential bob, SNothing)])) (Refuses "MissingRequiredGuards")
+  , both "required-guard-key-with-datum" (plain [] [bob] (guards [credential bob] . required [(credential bob, SJust datum)])) (Refuses "MalformedGuardDatums")
+  , both "required-guard-native-with-datum" (plain [nothing] [] (guards [scripted nothing] . required [(scripted nothing, SJust datum)])) (Refuses "MalformedGuardDatums")
+  , both "sub-requires-guard" (plain [] [bob] (guards [credential bob] . subs [requiring])) Accepts
+  , both "sub-requires-guard-absent" (plain [] [] (subs [requiring])) (Refuses "MissingRequiredGuards")
+  , both "sub-native" (plain [] [] (subs [subSpend [scriptOf (Native ofBob)] [bob]])) Accepts
+  , both "sub-native-script-of-the-top" (plain [ofBob] [] (subs [subSpend [] [bob]])) Accepts
+  , both "sub-native-script-missing" (plain [] [] (subs [subSpend [] [bob]])) (Refuses "MissingScriptWitnessesUTXOW")
+  , both "sub-native-signature-of-the-top" (plain [] [bob] (subs [subSpend [scriptOf (Native ofBob)] []])) (Refuses "ScriptWitnessNotValidatingUTXOW")
+  , both "mint" (minting [] (SJust ofBob) [bob]) Accepts
+  , both "mint-script-missing" (minting [] SNothing [bob]) (Refuses "MissingScriptWitnessesUTXOW")
+  ]
+  where
+    base l = paying network [lockOf (Native l)] (Coin 9_000_000) (Coin 1_000_000)
+    spend = spendWith []
+    spendWith more l keys change = signed keys (scripting pp given {provided = map (scriptOf . Native) (l : more)} (change (base l)))
+    plain scripts keys change =
+      signed (alice : keys) (scripting pp given {provided = map (scriptOf . Native) scripts} (change (paying network [funds 0] (Coin 9_000_000) (Coin 1_000_000))))
+    scripted = ScriptHashObj . hashScript . scriptOf . Native
+    requiring = signedSub [alice] . mkBasicTx $ subBody (funds 1) & required [(credential bob, SNothing)]
+    subSpend scripts keys = signedSub keys (scripting pp given {provided = scripts} (subBody (lockOf (Native ofBob))))
+    subBody input = mkBasicTxBody & inputsTxBodyL .~ Set.singleton input & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
+    subs txs = subTransactionsTxBodyL .~ OMap.fromFoldable txs
+    minting more script keys =
+      let assets = MultiAsset (Map.singleton (PolicyID (hashScript (scriptOf (Native ofBob)))) (Map.singleton asset 5))
+       in signed (alice : keys) . scripting pp given {provided = more <> foldMap (pure . scriptOf . Native) script} $
+            paying network [funds 0] (Coin 0) (Coin 1_000_000)
+              & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (MaryValue (Coin 9_000_000) assets))
+              & mintTxBodyL .~ assets
+
+-- | The asset without a name.
+asset :: AssetName
+asset = fromJust (mkAssetName mempty)
+
+guards :: [Credential Guard] -> TxBody l E -> TxBody l E
+guards list = guardsTxBodyL .~ OSet.fromFoldable list
+
+required :: [(Credential Guard, StrictMaybe (Data E))] -> TxBody l E -> TxBody l E
+required list = requiredTopLevelGuardsTxBodyL .~ Map.fromList list
+
+-- | Plutus scripts. Every one of these has `alice`'s ten ada as collateral.
+plutuses :: Build -> PParams E -> Network -> [Case]
+plutuses build pp network =
+  concat
+    [ [ both ("plutus" <> v) (spend (Runs l)) Accepts
+      , unflagged ("plutus" <> v <> "-said-to-fail") (spend (Runs l)) Accepts mismatch
+      , both ("plutus" <> v <> "-fails") (spend (Fails l)) mismatch
+      , unflagged ("plutus" <> v <> "-fails-as-said") (spend (Fails l)) mismatch Accepts
+      ]
+    | (v, l) <- zip ["-v1", "-v2", "-v3", "-v4"] languages
+    ]
+    <> [ unflagged "collateral-return" (with v4Fails (collateralReturnTxBodyL .~ SJust (out 8_000_000)) id) mismatch Accepts
+       , unflagged "collateral-return-and-total" (with v4Fails ((collateralReturnTxBodyL .~ SJust (out 8_000_000)) . (totalCollateralTxBodyL .~ SJust (Coin 2_000_000))) id) mismatch Accepts
+       , both "collateral-total-wrong" (with v4 ((collateralReturnTxBodyL .~ SJust (out 8_000_000)) . (totalCollateralTxBodyL .~ SJust (Coin 2_000_001))) id) (Refuses "IncorrectTotalCollateralField")
+       , both "collateral-none" (with v4 (collateralInputsTxBodyL .~ mempty) id) (Refuses "NoCollateralInputs")
+       , both "collateral-too-little" (with v4 (collateralReturnTxBodyL .~ SJust (out 9_000_000)) id) (Refuses "InsufficientCollateral")
+       , both "collateral-of-a-script" (with v4 (collateralInputsTxBodyL .~ Set.singleton (lockOf (Runs PlutusV3))) id) (Refuses "ScriptsNotPaidUTxO")
+       , both "redeemer-missing" (with v4 id (\g -> g {redeemed = []})) (Refuses "MissingRedeemers")
+       , both "redeemer-extra" (with v4 id (\g -> g {redeemed = [spending 0, spending 1]})) (Refuses "ExtraRedeemers")
+       , both "units-too-many" (with v4 id (\g -> g {units = ExUnits 16_500_001 1})) (Refuses "ExUnitsTooBigUTxO")
+       , both "units-too-few" (with v4 id (\g -> g {units = ExUnits 1 1})) mismatch
+       , both "integrity-hash-missing" (signed [alice] (spend v4 & bodyTxL . scriptIntegrityHashTxBodyL .~ SNothing)) (Refuses "ScriptIntegrityHashMismatch")
+       , both "integrity-hash-of-another-language" (with v4 id (\g -> g {used = [PlutusV3]})) (Refuses "ScriptIntegrityHashMismatch")
+       , both "datum-missing" (with (Runs PlutusV2) id (\g -> g {data' = []})) (Refuses "MissingRequiredDatums")
+       , both "datum-not-asked-for" (with v4 id (\g -> g {data' = [datum, Data (P.I 43)]})) (Refuses "NotAllowedSupplementalDatums")
+       , both "script-missing" (with v4 id (\g -> g {provided = []})) (Refuses "MissingScriptWitnessesUTXOW")
+       , both "script-referenced" (with v4 (referenceInputsTxBodyL .~ Set.singleton (funds 50)) unprovided) Accepts
+       , both "script-of-its-own-output" (with v4 (outputsTxBodyL .~ SSeq.singleton (out 9_000_000 & referenceScriptTxOutL .~ SJust (scriptOf v4))) unprovided) Accepts
+       , both "script-of-its-collateral-return" (with v4 (collateralReturnTxBodyL .~ SJust (out 8_000_000 & referenceScriptTxOutL .~ SJust (scriptOf v4))) unprovided) Accepts
+       , both "script-of-a-sub-output" (with v4 (subs [subPaying [alice] (funds 2) (out 10_000_000 & referenceScriptTxOutL .~ SJust (scriptOf v4)) given]) unprovided) Accepts
+       , both "script-referenced-and-spent-by-a-sub" (with v4 ((referenceInputsTxBodyL .~ Set.singleton (funds 50)) . subs [subPaying [alice] (funds 50) (out 10_000_000) given]) unprovided) Accepts
+       , both "plutus-guard" (guarding PlutusV4 (Runs PlutusV4) id) Accepts
+       , both "plutus-guard-required-with-datum" (guarding PlutusV4 (Runs PlutusV4) (required [(hashed v4, SJust datum)])) Accepts
+       , both "plutus-guard-required-without-datum" (guarding PlutusV4 (Runs PlutusV4) (required [(hashed v4, SNothing)])) (Refuses "MalformedGuardDatums")
+       , both "plutus-guard-fails" (guarding PlutusV4 (Fails PlutusV4) id) mismatch
+       , unflagged "plutus-guard-fails-as-said" (guarding PlutusV4 (Fails PlutusV4) id) mismatch Accepts
+       , both "plutus-guard-v3" (guarding PlutusV3 (Runs PlutusV3) id) (Refuses "GuardScriptHashesNotSupported")
+       , both "v3-with-a-deposit" (signed [alice] (with v3 (directDepositsTxBodyL .~ DirectDeposits (Map.singleton (account network alice) (Coin 7)) ) id & bodyTxL . outputsTxBodyL .~ SSeq.singleton (out 8_999_993))) (Refuses "DirectDepositsNotSupported")
+       , both "v3-with-a-balance-interval" (with v3 (accountBalanceIntervalsTxBodyL .~ intervals (AccountBalanceExact (Coin 5_000_000))) id) (Refuses "AccountBalanceIntervalsNotSupported")
+       , both "v4-with-a-balance-interval" (with v4 (accountBalanceIntervalsTxBodyL .~ intervals (AccountBalanceExact (Coin 5_000_000))) id) Accepts
+       , both "v3-with-a-sub" (with v3 (subs [subPaying [alice] (funds 2) (out 10_000_000) given]) id) Accepts
+       , both "v3-unbalanced-without-its-sub" (signed [alice] (with v3 (subs [subPaying [alice] (funds 2) (out 9_000_000) given]) id & bodyTxL . outputsTxBodyL .~ SSeq.singleton (out 10_000_000))) (Refuses "ValueNotConservedInLegacyMode")
+       , both "v3-withdraws-nothing" (with v3 (withdrawing 0) id) (if build == Leios then Refuses "WithdrawalAmountsInexactInLegacyMode" else Accepts)
+       , both "v3-withdraws-a-part" (with v3 (withdrawing 1) id) (Refuses (if build == Leios then "WithdrawalAmountsInexactInLegacyMode" else "WithdrawalPositiveNonDrainingAmountsInLegacyMode"))
+       , both "v4-withdraws-nothing" (with v4 (withdrawing 0) id) Accepts
+       , both "sub-plutus" (subbed (Runs PlutusV4)) Accepts
+       , unflagged "sub-plutus-said-to-fail" (subbed (Runs PlutusV4)) Accepts mismatch
+       , both "sub-plutus-fails" (subbed (Fails PlutusV4)) mismatch
+       , unflagged "sub-plutus-fails-as-said" (subbed (Fails PlutusV4)) mismatch Accepts
+       , both "sub-plutus-v3" (subbed (Runs PlutusV3)) (Refuses "UnsupportedScriptInSubTx")
+       , both "mint-plutus" minting Accepts
+       ]
+  where
+    v3 = Runs PlutusV3
+    v4 = Runs PlutusV4
+    v4Fails = Fails PlutusV4
+    mismatch = Refuses "ValidationTagMismatch"
+    unprovided g = g {provided = []}
+    out value = mkBasicTxOut (keyAddress network bob) (inject (Coin value))
+    hashed = ScriptHashObj . hashScript . scriptOf
+    unflagged n tx s b = let (submission', block') = flagged False tx in Case n submission' block' s b
+    languageOf = \case
+      Runs l -> l
+      Fails l -> l
+      Native _ -> error "no language"
+    spend l = with l id id
+    with l change more =
+      signed [alice] . scripting pp (more given {provided = [scriptOf l], redeemed = [spending 0], data' = [datum], used = [languageOf l]}) . change $
+        paying network [lockOf l] (Coin 9_000_000) (Coin 1_000_000) & collateralInputsTxBodyL .~ Set.singleton (funds 1)
+    guarding l script change =
+      signed [alice] . scripting pp given {provided = [scriptOf script], redeemed = [DijkstraGuarding (AsIx 0)], used = [l]} . change $
+        paying network [funds 0] (Coin 9_000_000) (Coin 1_000_000)
+          & collateralInputsTxBodyL .~ Set.singleton (funds 1)
+          & guardsTxBodyL .~ OSet.singleton (hashed script)
+    subs txs = subTransactionsTxBodyL .~ OMap.fromFoldable txs
+    subPaying keys input to g =
+      signedSub keys . scripting pp g $
+        mkBasicTxBody & inputsTxBodyL .~ Set.singleton input & outputsTxBodyL .~ SSeq.singleton to
+    subbed l =
+      signed [alice] . mkBasicTx $
+        paying network [funds 0] (Coin 9_000_000) (Coin 1_000_000)
+          & collateralInputsTxBodyL .~ Set.singleton (funds 1)
+          & subs [subPaying [] (lockOf l) (out 10_000_000) given {provided = [scriptOf l], redeemed = [spending 0], data' = [datum], used = [languageOf l]}]
+    intervals i = AccountBalanceIntervals (Map.singleton (account network alice) i)
+    withdrawing amount body =
+      body
+        & withdrawalsTxBodyL .~ Withdrawals (Map.singleton (account network alice) (Coin amount))
+        & outputsTxBodyL .~ SSeq.singleton (out (9_000_000 + amount))
+    minting =
+      let assets = MultiAsset (Map.singleton (PolicyID (hashScript (scriptOf v4))) (Map.singleton asset 5))
+       in signed [alice] . scripting pp given {provided = [scriptOf v4], redeemed = [DijkstraMinting (AsIx 0)], used = [PlutusV4]} $
+            paying network [funds 0] (Coin 0) (Coin 1_000_000)
+              & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (MaryValue (Coin 9_000_000) assets))
+              & mintTxBodyL .~ assets
+              & collateralInputsTxBodyL .~ Set.singleton (funds 1)
+
+-- | What a transaction says of the balance of accounts. `alice` has five ada.
+balances :: Network -> [Case]
+balances network =
+  [ both "balance-exact" (rich network 10 0 (now alice (AccountBalanceExact (Coin 5_000_000)))) Accepts
+  , both "balance-exact-wrong" (rich network 10 0 (now alice (AccountBalanceExact (Coin 4_999_999)))) (Refuses "BalancesOutsideAccountBalanceIntervals")
+  , both "balance-at-least" (rich network 10 0 (now alice (AccountBalanceLowerBound (Inclusive (Coin 5_000_000))))) Accepts
+  , both "balance-at-least-more" (rich network 10 0 (now alice (AccountBalanceLowerBound (Inclusive (Coin 5_000_001))))) (Refuses "BalancesOutsideAccountBalanceIntervals")
+  , both "balance-below" (rich network 10 0 (now alice (AccountBalanceUpperBound (Exclusive (Coin 5_000_001))))) Accepts
+  , both "balance-below-itself" (rich network 10 0 (now alice (AccountBalanceUpperBound (Exclusive (Coin 5_000_000))))) (Refuses "BalancesOutsideAccountBalanceIntervals")
+  , both "balance-between" (rich network 10 0 (now alice (AccountBalanceBothBounds (Inclusive (Coin 5_000_000)) (Exclusive (Coin 5_000_001))))) Accepts
+  , both "balance-of-no-account" (rich network 10 0 (now bob (AccountBalanceExact (Coin 0)))) (Refuses "MissingAccountsInAccountBalanceIntervals")
+  , both "balance-wrong-network" (rich network 10 0 (accountBalanceIntervalsTxBodyL .~ on other alice (AccountBalanceExact (Coin 5_000_000)))) (Refuses "WrongNetworkInAccountBalanceIntervals")
+  , both "starting-balance" (rich network 10 0 (start network alice 5_000_000)) Accepts
+  , both "starting-balance-wrong" (rich network 10 0 (start network alice 5_000_007)) (Refuses "BalancesOutsideStartingAccountBalanceIntervals")
+  , both "starting-balance-of-no-account" (rich network 10 0 (start network bob 0)) (Refuses "MissingAccountsInStartingAccountBalanceIntervals")
+  , both "starting-balance-wrong-network" (rich network 10 0 (start other alice 5_000_000)) (Refuses "WrongNetworkInStartingAccountBalanceIntervals")
+  , both "balances-around-a-sub-deposit" (rich network 10 7 (start network alice 5_000_000 . now alice (AccountBalanceExact (Coin 5_000_007)) . subs (deposits 7))) Accepts
+  , both "balance-before-a-sub-deposit" (rich network 10 7 (now alice (AccountBalanceExact (Coin 5_000_000)) . subs (deposits 7))) (Refuses "BalancesOutsideAccountBalanceIntervals")
+  , both "sub-balance" (rich network 10 0 (subs (now alice (AccountBalanceExact (Coin 5_000_000))))) Accepts
+  , both "sub-balance-wrong" (rich network 10 0 (subs (now alice (AccountBalanceExact (Coin 1))))) (Refuses "BalancesOutsideAccountBalanceIntervals")
+  ]
+  where
+    other = if network == Testnet then Mainnet else Testnet
+    on at k i = AccountBalanceIntervals (Map.singleton (account at k) i)
+    now :: Key -> AccountBalanceInterval E -> TxBody l E -> TxBody l E
+    now k i = accountBalanceIntervalsTxBodyL .~ on network k i
+    start at k amount = startingAccountBalanceIntervalsTxBodyL .~ on at k (AccountBalanceExact (Coin amount))
+    deposits amount = directDepositsTxBodyL .~ DirectDeposits (Map.singleton (account network alice) (Coin amount))
+    subs :: (TxBody SubTx E -> TxBody SubTx E) -> TxBody TopTx E -> TxBody TopTx E
+    subs change =
+      subTransactionsTxBodyL
+        .~ OMap.singleton
+          ( signedSub [alice] . mkBasicTx . change $
+              mkBasicTxBody
+                & inputsTxBodyL .~ Set.singleton (funds 1)
+                & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
+          )
+
+-- | The limit of a transaction's reference scripts: outputs with one script of half the limit, one a byte longer.
+-- These have a state of their own, as every state after holds the scripts.
+sizeOutputs :: PParams E -> Network -> [(TxIn, TxOut E)]
+sizeOutputs pp network =
+  [(funds n, holding network (plutusOf PlutusV3 (BS.replicate size 0))) | (n, size) <- [(60, half), (61, half + 1)]]
+  where
+    half = fromIntegral (pp ^. ppMaxRefScriptSizePerTxG) `div` (2 :: Int)
+
+sizes :: Network -> [Case]
+sizes network =
+  [ both "reference-scripts-at-the-limit" (referring [60] [60]) Accepts
+  , both "reference-scripts-over-the-limit" (referring [60] [61]) (Refuses "TxRefScriptsSizeTooBig")
+  ]
+  where
+    -- the sub-transaction refers to the second, so that the batch is counted whole
+    referring top below =
+      signed [alice] . mkBasicTx $
+        paying network [funds 10] (Coin (million - 20_000_000)) (Coin 20_000_000)
+          & referenceInputsTxBodyL .~ Set.fromList (map funds top)
+          & subTransactionsTxBodyL
+            .~ OMap.singleton
+              ( signedSub [alice] . mkBasicTx $
+                  mkBasicTxBody
+                    & inputsTxBodyL .~ Set.singleton (funds 1)
+                    & referenceInputsTxBodyL .~ Set.fromList (map funds below)
+                    & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
+              )
+
 -- | The entry's answer, or why it is not the one the case is for.
 checked :: Expect -> Answer -> Either String Value
 checked expected found = case (expected, found) of
@@ -382,7 +710,11 @@ applied globals slot nes tx =
 main :: IO ()
 main =
   getArgs >>= \case
-    [shelley, alonzo, conway, dijkstra] -> do
+    [named, shelley, alonzo, conway, dijkstra] -> do
+      build <- case named of
+        "leios" -> pure Leios
+        "12.0" -> pure Release12
+        _ -> die "the build is leios or 12.0"
       sg <- readGenesis shelley
       ag :: AlonzoGenesis <- readGenesis alonzo
       cg :: ConwayGenesis <- readGenesis conway
@@ -394,27 +726,38 @@ main =
           network = sgNetworkId sg
           slot = SlotNo 10
       genesis <- injectIntoTestState (ioHasFS (MountPoint "/nonexistent")) tc (createInitialState tc)
-      nes <-
+      let ticked outputs = applyTickNoEvents globals (genesis & utxoL .~ outputs) slot
+          UTxO common = utxo network
+          pp = ticked (utxo network) ^. nesEsL . curPParamsEpochStateL
+      prepared <-
         foldM
           (\before tx -> either (die . ("a preparation is refused: " <>) . show) pure (applied globals slot before tx))
-          (applyTickNoEvents globals (genesis & utxoL .~ utxo network) slot)
+          (ticked (utxo network))
           (preparations network)
-      let
-          one c = (,) <$> entry "submitted" whenSubmitted (submitted globals slot nes (submission c)) c
-                      <*> entry "in a block" whenInBlock (inBlock globals slot nes (block c)) c
-          entry side expected found c = first (\e -> show (name c) <> " " <> side <> ": " <> e) (checked (expected c) found)
-          results = [(c, one c) | c <- cases network]
-      case [e | (_, Left e) <- results] of
-        [] -> pure ()
-        wrong -> die (unlines wrong)
-      LBS8.putStrLn (encode (object ["slot" .= unSlotNo slot, "state" .= hex (Plain.serialize' nes)]))
-      sequence_
-        [ LBS8.putStrLn . encode $
-            object
-              ["name" .= name c, "submission" .= hex (submission c), "submitted" .= s', "block" .= hex (block c), "inBlock" .= b']
-        | (c, Right (s', b')) <- results
-        ]
-    _ -> die "arguments: the Shelley, Alonzo, Conway and Dijkstra genesis files"
+      recorded globals slot prepared (cases build pp network)
+      recorded globals slot (ticked (UTxO (common <> Map.fromList (sizeOutputs pp network)))) (sizes network)
+    _ -> die "arguments: leios or 12.0, and the Shelley, Alonzo, Conway and Dijkstra genesis files"
   where
     readGenesis :: FromJSON g => FilePath -> IO g
     readGenesis f = either (die . ((f <> ": ") <>)) pure =<< eitherDecodeFileStrict f
+
+-- | A line with the state, and one for each case.
+recorded :: Globals -> SlotNo -> NewEpochState E -> [Case] -> IO ()
+recorded globals slot nes list = do
+  case [e | (_, Left e) <- results] of
+    [] -> pure ()
+    wrong -> die (unlines wrong)
+  LBS8.putStrLn (encode (object ["slot" .= unSlotNo slot, "state" .= hex (Plain.serialize' nes)]))
+  sequence_
+    [ LBS8.putStrLn . encode $
+        object
+          ["name" .= name c, "submission" .= hex (submission c), "submitted" .= s, "block" .= hex (block c), "inBlock" .= b]
+    | (c, Right (s, b)) <- results
+    ]
+  where
+    one c =
+      (,)
+        <$> entry "submitted" whenSubmitted (submitted globals slot nes (submission c)) c
+        <*> entry "in a block" whenInBlock (inBlock globals slot nes (block c)) c
+    entry side expected found c = first (\e -> show (name c) <> " " <> side <> ": " <> e) (checked (expected c) found)
+    results = [(c, one c) | c <- list]
