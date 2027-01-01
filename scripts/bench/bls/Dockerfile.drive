@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
+# docker build -f Dockerfile.drive --output out .   (context: scripts/bench/bls)
+FROM gcc:14.2.0 AS build
+COPY scarab_bls.h drive.c ./
+RUN gcc -O2 -Wall -Wextra -Werror -static-libgcc drive.c -ldl -o /drive
+FROM scratch
+COPY --from=build /drive /
