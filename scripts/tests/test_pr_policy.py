@@ -26,7 +26,11 @@ BEFORE_CUTOFF, AFTER_CUTOFF = "2026-12-03T23:59:59Z", "2026-12-04T00:00:00Z"
 TREE = Path(__file__).resolve().parents[2]
 
 
-def pull_request(base="main", head="dev", source_id=42, created=BEFORE_CUTOFF):
+# the branch a promotion of `dev` comes from: the snapshot named by its own commit
+PROMOTION = "promote/" + "a" * 40
+
+
+def pull_request(base="main", head=PROMOTION, source_id=42, created=BEFORE_CUTOFF):
     repo = {"id": 42, "full_name": "example/scarab"}
     return {"number": 8, "title": "feat(node)!: validate original bytes", "state": "open", "draft": False,
             "mergeable": True, "mergeable_state": "clean", "created_at": created,
@@ -40,9 +44,10 @@ class PrPolicyTests(unittest.TestCase):
         return policy.evaluate(pr, "example/scarab", 42, mode)
 
     def test_cutover_requires_same_repository_dev_for_main(self):
-        self.assertEqual(self.evaluate(pull_request())["head"], "dev")
-        for head, source in [("feature", 42), ("dev", 900), ("release/prod", 42)]:
-            with self.subTest(head=head, source=source), self.assertRaisesRegex(policy.PolicyError, "only dev"):
+        self.assertEqual(self.evaluate(pull_request())["head"], PROMOTION)
+        for head, source in [("feature", 42), ("dev", 42), (PROMOTION, 900), ("promote/" + "b" * 40, 42),
+                             ("release/prod", 42)]:
+            with self.subTest(head=head, source=source), self.assertRaisesRegex(policy.PolicyError, "only a promotion of dev"):
                 self.evaluate(pull_request(head=head, source_id=source))
 
     def test_other_targets_accept_any_source_including_forks(self):
@@ -98,6 +103,7 @@ class PrPolicyTests(unittest.TestCase):
                 ("Validate event metadata", "pr_policy.py", [], "Edit the PR title"),
                 ("Check the preflight waiver in GitHub's rendered PR body", "check_preflight_waiver.py",
                  [str(event), str(event)], "rendered PR body differs"),
+                ("Read the evidence of a promotion", "promotion_evidence.py", ["--event", str(event)], "gh api"),
                 ("Validate the merge group", "merge_group_policy.py", ["--git-dir", tmp], "not both"),
             ]
             enabled = {s["name"] for s in steps if s.get("env", {}).get("SCARAB_REPORT_POLICY_FAILURE") == "true"}
@@ -165,7 +171,7 @@ class PrBodyTests(unittest.TestCase):
         with self.assertRaisesRegex(policy.PolicyError, "state the level"):
             self.check("## What and why\n\nNo level here.")
         self.assertIsNone(self.check("", user_type="Bot"))
-        self.assertIsNone(self.check("", head="dev"))
+        self.assertIsNone(self.check("", head=PROMOTION))
 
     def test_levels_below_one_need_no_sections_and_level_one_needs_both(self):
         self.assertEqual(self.check(body_of(0)), 0)
@@ -384,7 +390,7 @@ class PrBodyTests(unittest.TestCase):
     def test_the_promotion_controller_path_does_not_read_the_body(self):
         pr = pull_request()
         pr["body"] = ""
-        self.assertEqual(policy.evaluate(pr, "example/scarab", 42, "dev-only-main")["head"], "dev")
+        self.assertEqual(policy.evaluate(pr, "example/scarab", 42, "dev-only-main")["head"], PROMOTION)
 
 
 AUTHOR, MAINTAINER = 1, 2
@@ -844,14 +850,14 @@ class StorageFormatTests(unittest.TestCase):
             self.check(self.pr(body="", user_type="Bot"))
         with self.assertRaisesRegex(policy.PolicyError, 'needs a "## Storage format change" section'):
             self.check(self.pr(body=body_of(3, "None", "None"), user_type="Bot"))
-        self.assertFalse(self.check(self.pr(title="chore: promote dev", body="", head="dev"), STORAGE_FILES + ["a"]))
+        self.assertFalse(self.check(self.pr(title="chore: promote dev", body="", head=PROMOTION), STORAGE_FILES + ["a"]))
 
     def test_a_branch_named_dev_in_a_fork_is_not_a_promotion(self):
-        fork = self.pr(title="chore: promote dev", body="", head="dev")
+        fork = self.pr(title="chore: promote dev", body="", head=PROMOTION)
         fork["head"]["repo"] = {"id": 900, "full_name": "fork/scarab"}
         with self.assertRaisesRegex(policy.PolicyError, r"\(storage\)!"):
             self.check(fork, STORAGE_FILES)
-        renamed = self.pr(title="chore: promote dev", body="", head="dev")
+        renamed = self.pr(title="chore: promote dev", body="", head=PROMOTION)
         renamed["head"]["repo"] = {"id": 42, "full_name": "example/renamed"}
         self.assertFalse(policy.promotion(renamed))
 
@@ -915,7 +921,7 @@ class FileListTests(unittest.TestCase):
         policy.check_file_list(self.pr(0), [])
 
     def test_a_promotion_of_dev_reads_no_path_and_is_not_checked(self):
-        policy.check_file_list(self.pr(5000, head="dev"), [])
+        policy.check_file_list(self.pr(5000, head=PROMOTION), [])
 
     def test_the_list_is_read_as_bytes_split_on_nul_so_a_newline_stays_in_its_path(self):
         data = b"docs/a b.md\0" + b"node/x\n" + fmt.MANIFEST.encode() + b"\0README.md\0"
@@ -1072,8 +1078,8 @@ class OneOffTests(unittest.TestCase):
 
     def test_a_promotion_of_dev_is_unaffected(self):
         stale = guard_with("ONE_OFF_PATHS = {1127: ('a.scala',)}")
-        self.assertEqual(self.check(stale, states((1127, "closed", True)), head="dev"), [])
-        self.assertEqual(self.check("not python (", "", head="dev"), [])
+        self.assertEqual(self.check(stale, states((1127, "closed", True)), head=PROMOTION), [])
+        self.assertEqual(self.check("not python (", "", head=PROMOTION), [])
 
     def test_a_missing_state_or_an_unread_guard_fails(self):
         guard = guard_with("ONE_OFF_PATHS = {1400: ('b.scala',), 1401: ()}")
@@ -1250,8 +1256,12 @@ class ControlTests(unittest.TestCase):
     def test_the_control_files_are_the_named_scripts_and_the_modules_they_import(self):
         found = policy.control_files(TREE)
         for path in ["scripts/pr_policy.py", "scripts/guards.py", "scripts/ci_changes.py", "scripts/codex_review.py",
-                     # imported by scripts/promote_main.py, never named
+                     # imported by scripts/merge_group_policy.py, never named
+                     "scripts/promotion_evidence.py",
+                     # what the publisher reads GitHub and the retained audit with
                      "scripts/publication_common.py",
+                     # the bot runs it, and it makes branches and opens promotions
+                     "scripts/open_promotion.py",
                      # the fuzz gate's oracle, named, not only imported by the JDK set-up
                      "scripts/sodium_oracle.py"]:
             with self.subTest(path=path):
@@ -1261,8 +1271,8 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(policy.control_changes([fmt.GUARD, fmt.MANIFEST, fmt.GUARD_TESTS], None, TREE), [],
                          "FMT-1 holds the storage format guard, its tests and the manifest, not this check")
 
-    def test_the_promotion_and_publication_parameters_change_with_their_workflows_only(self):
-        for path in ["release/promotion-policy.json", "release/publication-policy.json"]:
+    def test_the_publication_parameters_change_with_their_workflow_only(self):
+        for path in ["release/publication-policy.json"]:
             with self.subTest(path=path):
                 files = [path, ".github/workflows/release-publication.yml", "scripts/promotion_rules.py"]
                 self.assertEqual(self.check(files), sorted(files))
@@ -1317,7 +1327,7 @@ class ControlTests(unittest.TestCase):
                      ".semgrepignore", "crypto/.semgrepignore", "scripts/security/requirements.txt",
                      "scripts/check_differential_fuzz.py", "scripts/cddl_crosscheck.py", "docker/cuddle.Dockerfile",
                      "scripts/head_tree.py", "scripts/merge_group_policy.py", "scripts/codex_review.py", "AGENTS.md",
-                     "CLAUDE.md", "scripts/publication_common.py", ".github/workflows/a\nb.yml"]:
+                     "CLAUDE.md", "scripts/promotion_evidence.py", ".github/workflows/a\nb.yml"]:
             with self.subTest(path=path):
                 self.assertEqual(policy.control_changes([path], None, TREE), [path])
         for path in ["scripts/check_docs.py", "scripts/ci_test_skips.json", "scripts/devnet.py", ".gitleaks.toml",
@@ -1330,8 +1340,10 @@ class ControlTests(unittest.TestCase):
 
     def test_a_file_python_would_load_in_place_of_a_module_a_control_script_loads_is_a_control_file(self):
         for path in ["scripts/json.py", "json.py", "scripts/re/__init__.py", "venv/__init__.py", "scripts/enum.pyc",
-                     "scripts/publication_common.cpython-312-x86_64-linux-gnu.so", "scripts/pr_policy.abi3.so",
-                     "scripts/codex_review.so", "scripts/__pycache__/publication_common.cpython-312.pyc",
+                     # named, not imported by a control script: the publisher imports it
+                     "scripts/publication_common/__init__.py", "scripts/publication_common.so",
+                     "scripts/promotion_evidence.cpython-312-x86_64-linux-gnu.so", "scripts/pr_policy.abi3.so",
+                     "scripts/codex_review.so", "scripts/__pycache__/promotion_evidence.cpython-312.pyc",
                      "__pycache__/x.pyc", "scripts/sitecustomize.py", "_sysconfigdata__linux_x86_64-linux-gnu.py",
                      "scripts/_sysconfigdata__linux_x86_64-linux-gnu.py"]:
             with self.subTest(path=path):
@@ -1404,7 +1416,7 @@ class ControlTests(unittest.TestCase):
 
     def test_a_promotion_and_a_storage_format_change_are_left_to_their_rules_and_a_bot_is_checked(self):
         files = [".github/workflows/ci.yml", "node/src/main/scala/A.scala"]
-        self.assertEqual(self.check(files, control_pull_request("fix(node): repair", head="dev")), [])
+        self.assertEqual(self.check(files, control_pull_request("fix(node): repair", head=PROMOTION)), [])
         self.assertEqual(self.check(files, control_pull_request("fix(node): repair"), storage=True), [])
         with self.assertRaisesRegex(policy.PolicyError, "is a pull request of its own"):
             self.check(files, control_pull_request(user_type="Bot"))
@@ -1478,7 +1490,7 @@ class HeadFormatTests(unittest.TestCase):
 
     def test_a_change_of_the_guard_and_a_promotion_are_not_judged_by_it(self):
         self.assertFalse(self.check(None, files=[fmt.GUARD, fmt.MANIFEST]))
-        self.assertFalse(self.check(None, head="dev"))
+        self.assertFalse(self.check(None, head=PROMOTION))
 
 
 def tree_step():

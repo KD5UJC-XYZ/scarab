@@ -31,8 +31,8 @@ Then:
 - Work in your own git worktree from `main` for now. When the PR target advances, follow
   [rebase validation](CONTRIBUTING.md#rebase-validation).
   `main` remains the working target until the owner activates `feat/*` -> `dev` -> `main` promotion
-  ([CONTRIBUTING.md](CONTRIBUTING.md#landing-in-parallel)); after cutover only same-repository `dev` may
-  target `main`, through the [reviewed promotion workflow](docs/promotion-cutover.md), while other
+  ([CONTRIBUTING.md](CONTRIBUTING.md#landing-in-parallel)); after cutover `main` takes only
+  [promotions](docs/promotion-cutover.md), opened with `scripts/open_promotion.py`, while other
   targets accept any source; `release/alpha`, `release/beta`, `release/preprod` and `release/prod` also
   use protected PRs. Do not treat a shared commit's green check as source-branch authority; do not claim
   protections are enabled or change repository settings.

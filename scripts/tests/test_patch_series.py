@@ -264,7 +264,8 @@ class CarryOverTests(unittest.TestCase):
             self.assertNotEqual(policy.carry_ranges(pull_request(s.r2), ["a.txt"], evidence, s.b1), [])
             for name, change in [("draft", lambda pr: pr.update(draft=True)),
                                  ("bot", lambda pr: pr.update(user={"id": AUTHOR, "type": "Bot"})),
-                                 ("promotion", lambda pr: (pr["head"].update(ref="dev"), pr["base"].update(ref="main"))),
+                                 ("promotion", lambda pr: (pr["head"].update(ref=f"promote/{s.r2}"),
+                                                           pr["base"].update(ref="main"))),
                                  ("before the cutoff", lambda pr: pr.update(created_at="2026-12-03T23:59:59Z"))]:
                 with self.subTest(name=name):
                     pr = pull_request(s.r2)

@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from check_ci_parity import read_yaml  # noqa: E402
 import ci_e2e_matrix as m  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +85,14 @@ class OutputCase(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(written.strip().partition("=")[2]), m.matrix(m.SCENARIOS))
 
+    def test_the_run_without_a_selection_is_every_scenario_by_name(self):
+        # compared with the list itself, not with what `matrix` makes of it: a promotion rests on this run
+        code, written = self.run_main("--repeat", "", "--", "")
+        self.assertEqual(code, 0)
+        self.assertEqual([(j["job"], j["scenario"], j["args"]) for j in
+                          json.loads(written.strip().partition("=")[2])["include"]],
+                         [(s.name, s.name, s.args) for s in m.SCENARIOS])
+
     def test_a_repeat_is_written_as_copies(self):
         code, written = self.run_main("--repeat", "3", "ntc")
         self.assertEqual(code, 0)
@@ -110,6 +119,9 @@ class WorkflowCase(unittest.TestCase):
         self.assertIn('python3 scripts/ci_e2e_matrix.py --repeat "$REPEAT" -- "$SCENARIOS"', text)
         self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}", text)
         self.assertNotIn("include:", text)
+        # the inputs as they are, with no other value for a run that gives none: that run is every scenario
+        select = next(step for step in read_yaml(text)["jobs"]["plan"]["steps"] if step.get("id") == "select")
+        self.assertEqual(select["env"], {"SCENARIOS": "${{ inputs.scenarios }}", "REPEAT": "${{ inputs.repeat }}"})
 
     def test_the_jobs_names_their_devnet_log_and_artifact_by_the_job(self):
         # copies of one scenario differ only by `job`: anything named by the scenario would collide

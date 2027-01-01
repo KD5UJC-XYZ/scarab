@@ -45,7 +45,7 @@ def rules(github, policy, audit=None):
             'publication is not activated by reviewed owner policy')
     listing = github.pages('/rulesets?includes_parents=true')
     actual = [github.get('/rulesets/' + str(row['id'])) for row in listing]
-    verify_rulesets(actual, policy['promotionAppId'], policy['releaseAppId'],
+    verify_rulesets(actual, policy['releaseAppId'],
                     audit=audit or policy.get('rulesetAudit'), actor_role='release', repository=github.repository)
 
 

@@ -26,8 +26,8 @@ rebase past changes that touch none of the pull request's files carries the revi
 (`check_posted_review`):
 `--print-carry-ranges` prints the ranges of commits to compare, `scripts/patch_series.py` reads their patch series in
 the workflow, and `--patch-series` hands them back. An older pull request keeps the rule of the paragraph above. A bot's pull request (a release
-proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these. The promotion controller
-(`promote_main.py`) calls `evaluate` only, never the body checks.
+proposal, a dependency update) and a promotion of `dev` to `main` are not checked for these: each pull request of a
+promotion was checked when it entered `dev`, and `promotion_evidence.py` checks the promotion.
 
 A storage format change (FMT-1, docs/design-rules.md) is a pull request that changes the format manifest
 `docs/data/storage-format.json` or its guard `scripts/check_storage_format.py`. It is a pull request of its own: its
@@ -683,10 +683,14 @@ def approval_record(text):
 
 
 def promotion(pr):
-    """A promotion of `dev` to `main` within the repository: the branch names and the repository of both sides."""
+    """A promotion of `dev` to `main` within the repository: from `promote/<commit>` at that commit, the snapshot of
+    `dev` it promotes, so a branch moved after its name was given is none. `scripts/promotion_evidence.py` checks that
+    the commit is on `dev` and passed the promotion's tests."""
     base, head = pr.get("base") or {}, pr.get("head") or {}
     base_repo, head_repo = base.get("repo") or {}, head.get("repo") or {}
-    return (head.get("ref") == "dev" and base.get("ref") == "main" and base_repo.get("id") is not None
+    return (isinstance(head.get("sha"), str) and COMMIT.fullmatch(head["sha"]) is not None
+            and head.get("ref") == f"promote/{head['sha']}" and base.get("ref") == "main"
+            and base_repo.get("id") is not None
             and head_repo.get("id") == base_repo.get("id") and head_repo.get("full_name") == base_repo.get("full_name"))
 
 
@@ -824,8 +828,8 @@ def check_head_format(pr, files, tree, now):
 # name), the guard registry and its runner, the change classifier, the test shards' planner and the scripts' test
 # runner; the checks of their own required jobs and what they read (the crypto guard, the Semgrep rules, ignore
 # file and pinned Semgrep, the fuzz gate's verdict and its oracle, the CDDL cross-check and its tool's image); this policy, the merge
-# queue's and the promotion's, and the review script; the parameters a promotion and a publication are checked
-# against, which change with those workflows; and the agents' instructions. The storage format guard is not
+# queue's and the promotion's, and the review script; the parameters a publication is checked against,
+# which change with its workflow; and the agents' instructions. The storage format guard is not
 # among them: FMT-1 holds it (`FREEZE_PATHS`). Each guard's own rules and data are not either: they change with the
 # code they check. Nor are the JDK set-up and the sbt launcher: the jobs they start run the pull request's own build
 # definition, and their pins change with the JDK image's and the build's (#2073).
@@ -837,8 +841,9 @@ CONTROL_PATHS = (
     "scripts/check_differential_fuzz.py", "scripts/sodium_oracle.py", "scripts/cddl_crosscheck.py",
     "docker/cuddle.Dockerfile",
     "scripts/pr_policy.py", "scripts/head_tree.py", "scripts/check_preflight_waiver.py", "scripts/patch_series.py",
-    "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/promote_main.py", "scripts/codex_review.py",
-    "release/promotion-policy.json", "release/publication-policy.json",
+    "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/codex_review.py",
+    "scripts/publication_common.py", "scripts/open_promotion.py",
+    "release/publication-policy.json",
     "AGENTS.md", "CLAUDE.md",
 )
 # A path is matched whole, a line break in it included.
@@ -903,11 +908,11 @@ def imported_modules(root, path):
 def control_closure(root=ROOT):
     """The control scripts of `root`, the target branch's checkout, and the top-level names of the modules they load.
     The scripts are the Python files `CONTROL_PATHS` names, with every module under `scripts/` they import, down the
-    chain (`imported_modules`); the names are those they import absolutely, whether found or not, and every module of
-    the standard library, which imports its own."""
+    chain (`imported_modules`); the names are those they import absolutely, whether found or not, the named scripts'
+    own, which any other script imports them by, and every module of the standard library, which imports its own."""
     queue = sorted(p.relative_to(root).as_posix() for p in (root / "scripts").rglob("*.py")
                    if named_control(p.relative_to(root).as_posix()))
-    seen, names = set(), set(SHADOWED)
+    seen, names = set(), SHADOWED | {Path(path).stem for path in queue if Path(path).parent == Path("scripts")}
     while queue:
         path = queue.pop()
         if path in seen:
@@ -1036,10 +1041,11 @@ def evaluate(pr, repository, repository_id, mode):
     require(type(base.get("ref")) is str and bool(base["ref"]), "missing target branch")
     require(type(head.get("ref")) is str and bool(head["ref"]), "missing source branch")
     require(type(head.get("sha")) is str and COMMIT.fullmatch(head["sha"]), "missing full source commit")
+    # until then `dev` is not where reviewed work lands, and a promotion is spared the checks its parts had there
+    require(mode == "dev-only-main" or not promotion(pr), "a promotion of dev is possible after the cutover only")
     if mode == "dev-only-main" and base["ref"] == "main":
-        require(head["ref"] == "dev" and (head.get("repo") or {}).get("id") == repository_id
-                and (head.get("repo") or {}).get("full_name") == repository,
-                "main accepts only dev from the same repository")
+        require(promotion(pr), "main accepts only a promotion of dev: a pull request of this repository from "
+                "promote/<commit>, a branch at the commit of dev it names")
     return {"schemaVersion": 1, "repository": repository, "repositoryId": repository_id,
             "pullRequest": pr["number"], "mode": mode, "base": base["ref"],
             "head": head["ref"], "headSha": head["sha"],

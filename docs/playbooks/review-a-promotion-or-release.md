@@ -2,25 +2,26 @@
 # Have Codex review a promotion or a release (owner-run)
 
 **Status: Current.** The rule is the release design's [review model](../design/releases.md#review-model): an agent
-starts every promotion of `dev` to `main` and every release run under the repository's bot account, and the owner
-approves the run after a Codex review the owner triggers. The one other starter is the release App, which
+opens every [promotion](../promotion-cutover.md) of `dev` to `main` and starts every release run under the repository's
+bot account, and the owner approves the pull request or the run after a Codex review the owner triggers. The one other starter is the release App, which
 dispatches the publication run at a tag it has reserved. This page is what the owner points that Codex session at.
 Reviews of ordinary pull requests are [review-a-change.md](review-a-change.md), started by agents.
 
 ## For the owner
 
-1. Wait until the run is waiting for your approval in its environment (`promotion-main`, `scarab-release-pr` or a
-   `release-*` environment), and copy the run's URL.
+1. For a promotion, copy the URL of its pull request into `main`. For a release, wait until the run is waiting for your
+   approval in its environment (`scarab-release-pr` or a `release-*` environment), and copy the run's URL.
 2. Open a Codex session in a checkout of `main` at its current head, with the network on and the GitHub CLI signed
    in, using the reviewer model that `scripts/codex_review.py` pins (`MODEL`) at effort `high`.
-3. Say: *"Follow docs/playbooks/review-a-promotion-or-release.md and review the run <run URL>."*
-4. Read the review it posts. Approve the run only when the review names that same run and attempt and either finds
+3. Say: *"Follow docs/playbooks/review-a-promotion-or-release.md and review <URL>."*
+4. Read the review it posts. Approve only when the review names that same run and attempt, or the promotion's
+   head commit as it stands, and either finds
    nothing or every P1 is resolved and you accept its P2 and P3 findings. A **not verified** verdict needs a new
    review once the missing evidence exists. The review informs your approval; it never replaces it.
 
 ## For the reviewer (Codex)
 
-You review one protected run for the owner, who approves or rejects it.
+You review one promotion or one protected run for the owner, who approves or rejects it.
 
 - Analysis only: make no edit, commit, push, merge or branch change; approve no pull request
   (`gh pr review --approve` is forbidden) and no environment or deployment. Your only write is one comment (below).
@@ -29,29 +30,32 @@ You review one protected run for the owner, who approves or rejects it.
 - Cite evidence for every finding: a commit, file and line, pull request, run or check name and its URL. Report
   anything you could not check as "not verified", with the reason, and never as passed.
 
-### 1. Identify the run exactly
+### 1. Identify it exactly
+
+**A promotion** is a pull request: `gh pr view <N> --json baseRefName,headRefName,headRepository,baseRefOid,headRefOid,author`.
+Its base is `main`; its head is `promote/<commit>` in this repository, not in a fork, at the commit the name holds; that
+commit is on `dev`; its author is the repository's bot account. The range is that base and head. Go on with step 2.
+
+**A release** is a run:
 
 `gh run view <run id> --json name,headBranch,headSha,event,status,attempt,url,createdAt` and
 `gh api repos/{owner}/{repo}/actions/runs/<run id>`, for:
 
-- the workflow (`Promote dev to main`, release PR preparation, or release publication), the attempt, and the
+- the workflow (release PR preparation or release publication), the attempt, and the
   environment it is waiting on;
 - who started it: `actor` and `triggering_actor` (they differ on a rerun) must both be the repository's bot account,
   or the release App for a publication run at a reserved tag ([review model](../design/releases.md#review-model));
   anyone else is a P1 finding;
 - its inputs. A waiting run does not show them yet, so the agent that dispatches it posts them as a comment where
-  the review goes, naming the run: for a promotion the pull request number and the full base and head commits; for
-  a release run the cut, tag, channel and control-plane commit, and for a preparation the preview run it repeats.
-  Check them against what the run does show (its `head_sha`, its job names, the audit digest its preflight
-  displays) and, for a promotion, against the pull request
-  (`gh pr view <N> --json baseRefName,headRefName,headRepository,baseRefOid,headRefOid`): base `main`, head `dev` in
-  this repository (a fork can name its branch `dev`), and both commits equal.
+  the review goes, naming the run: the cut, tag, channel and control-plane commit, and for a preparation the preview
+  run it repeats. Check them against what the run does show (its `head_sha`, its job names, the audit digest its
+  preflight displays).
 
-If you cannot establish the run's identity, the verdict is **not verified** and you stop there.
+If you cannot establish the identity of the promotion or the run, the verdict is **not verified** and you stop there.
 
 ### 2. Checks for a promotion
 
-Review the range the run names: `git log --first-parent <base>..<head>` and `git diff <base>...<head>`.
+Review the range: `git log --first-parent <base>..<head>` and `git diff <base>...<head>`.
 
 1. **Every change came through a reviewed pull request.** For each commit in the range, find the pull request that
    merged it into `dev` (`gh api repos/{owner}/{repo}/commits/<sha>/pulls`). List any commit without one.
@@ -61,8 +65,12 @@ Review the range the run names: `git log --first-parent <base>..<head>` and `git
    or written in the body before the cutoff) with each finding's disposition, Deviations and Gaps, and an
    [FMT-1](../design-rules.md#fmt-1) record for a persisted-format change.
 3. **The head is green:** every check that `CHECKS` in `scripts/promotion_rules.py` requires passed at the head; a
-   check CI runs only by hand is not expected. The latest **Promotion tests** run
-   (`promotion-tests.yml`) dispatched on `promote/<this head>` at this head passed, read job by job: only conformance's
+   check CI runs only by hand is not expected. For **PR title and promotion source**, open the newest run of this pull
+   request itself that `gh run list --workflow pr-policy.yml --event pull_request_target --commit <this head>` lists: it
+   succeeded, and its step "Read the evidence of a promotion" says `<this head> may be promoted`. Go by the event GitHub
+   recorded, never by a run's name or log alone: a run on `pull_request` or `merge_group` executes the snapshot's own
+   workflow, which can carry any name and print any line. A pull request into another branch with the same head
+   leaves a green check of the same name, so the check alone is not enough either. The latest **Promotion tests** run (`promotion-tests.yml`) dispatched on `promote/<this head>` at this head passed, read job by job: only conformance's
    `drift`, `uplc-turbo` and `publish` jobs are skipped there. A run on another branch does not count, though its commit
    may be the same; without such a run the verdict is **not verified**. Note the latest nightly runs beside it.
 4. **Changelog fragments:** each pull request that needed one ([changes/README.md](../../changes/README.md)) added
@@ -122,6 +130,6 @@ EOF
 P1: approving would let a wrong change, a wrong artifact or a false claim through. P2: should be fixed, need not
 block. P3: a nit.
 
-Post it where the dispatching agent posted the run's inputs: the promotion's pull request, the preparation pull
-request, or, for a run with no pull request (the first preparation of a release, reservation and publication), the
+Post it on the promotion's pull request; for a release, where the dispatching agent posted the run's inputs: the
+preparation pull request, or, for a run with no pull request (the first preparation of a release, reservation and publication), the
 release's tracking issue (`gh issue comment <issue> --body-file -`). Give the owner the comment's URL, then stop: the decision to approve is the owner's.
