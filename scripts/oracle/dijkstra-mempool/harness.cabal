@@ -8,9 +8,9 @@ executable scarab-dijkstra-mempool-oracle
   default-language: Haskell2010
   ghc-options: -Wall -Werror
   build-depends:
-    aeson, base, base16-bytestring, bytestring, cardano-binary, cardano-crypto-class, cardano-data, cardano-ledger-allegra,
+    aeson, base, base16-bytestring, bytestring, cardano-binary, cardano-crypto-class, cardano-crypto-leios, cardano-data, cardano-ledger-allegra,
     cardano-ledger-alonzo, cardano-ledger-api, cardano-ledger-babbage, cardano-ledger-binary, cardano-ledger-conway,
     cardano-ledger-core, cardano-ledger-dijkstra, cardano-ledger-mary, cardano-ledger-shelley, cardano-protocol,
-    cardano-slotting, cardano-strict-containers, cborg, containers, data-default, fs-api, microlens, mtl, nonempty-containers,
+    cardano-slotting, cardano-strict-containers, cborg, containers, data-default, fs-api, microlens, mtl, nonempty-containers, serialise,
     ouroboros-consensus, plutus-ledger-api, sop-extras, sop-core,
     small-steps, text, time

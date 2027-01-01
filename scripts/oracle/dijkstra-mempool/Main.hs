@@ -17,15 +17,17 @@
 -- adds to LEDGER, the block's limits, must not be what refuses a case.
 module Main (main) where
 
-import Cardano.Crypto.DSIGN (deriveVerKeyDSIGN, genKeyDSIGN, signedDSIGN)
-import Cardano.Crypto.Hash (castHash)
+import Cardano.Binary.FixedSizeCodec (rawEncodeFixedSized)
+import Cardano.Crypto.DSIGN (createPossessionProofDSIGN, deriveVerKeyDSIGN, genKeyDSIGN, genKeyDSIGNWithContext, signedDSIGN)
+import Cardano.Crypto.Hash (castHash, hashWith)
+import Cardano.Crypto.Leios (LeiosDSIGN, LeiosSigningKey, deriveLeiosVerificationKey, unproveLeiosVerificationKey)
 import Cardano.Crypto.Seed (mkSeedFromBytes)
 import Cardano.Ledger.Alonzo.Genesis (AlonzoGenesis)
 import Cardano.Ledger.Alonzo.Scripts (AsIx (..))
 import Cardano.Ledger.Alonzo.Tx (hashScriptIntegrity, mkScriptIntegrity)
 import Cardano.Ledger.Alonzo.TxWits (AlonzoEraTxWits (..), Redeemers (..), TxDats (..))
 import Cardano.Ledger.Api.Tx.Out (dataHashTxOutL, referenceScriptTxOutL)
-import Cardano.Ledger.BaseTypes (EpochNo (..), Exclusive (..), Globals (..), Inclusive (..), Network (..), StrictMaybe (..), mkTxIxPartial, textToUrl)
+import Cardano.Ledger.BaseTypes (EpochNo (..), Exclusive (..), Globals (..), Inclusive (..), Network (..), StrictMaybe (..), boundRational, mkTxIxPartial, textToUrl)
 import Cardano.Ledger.Address (DirectDeposits (..))
 import Cardano.Ledger.Allegra.Scripts (ValidityInterval (..), pattern RequireTimeExpire, pattern RequireTimeStart)
 import Cardano.Ledger.Api.Tx.Body (collateralInputsTxBodyL, collateralReturnTxBodyL, currentTreasuryValueTxBodyL, mintTxBodyL, networkIdTxBodyL, proposalProceduresTxBodyL, referenceInputsTxBodyL, scriptIntegrityHashTxBodyL, totalCollateralTxBodyL, treasuryDonationTxBodyL, vldtTxBodyL, votingProceduresTxBodyL)
@@ -33,7 +35,7 @@ import Cardano.Ledger.Binary (DecCBOR (..), EncCBOR, decodeFullAnnotator, serial
 import qualified Cardano.Ledger.Binary.Plain as Plain
 import Cardano.Ledger.Coin (Coin (..))
 import Cardano.Ledger.Conway.Genesis (ConwayGenesis)
-import Cardano.Ledger.Conway.Governance (Anchor (..), GovAction (..), GovActionId (..), GovActionIx (..), ProposalProcedure (..), Vote (..), Voter (..), VotingProcedure (..), VotingProcedures (..))
+import Cardano.Ledger.Conway.Governance (Committee (..), ConwayEraGov (..), Anchor (..), GovAction (..), GovActionId (..), GovActionIx (..), ProposalProcedure (..), Vote (..), Voter (..), VotingProcedure (..), VotingProcedures (..))
 import qualified Cardano.Ledger.Conway.Rules as Conway
 import Cardano.Ledger.Conway.PParams (ConwayEraPParams (..))
 import Cardano.Ledger.Conway.TxCert
@@ -53,26 +55,34 @@ import Cardano.Ledger.Shelley.Scripts (pattern RequireAllOf, pattern RequireAnyO
 import Cardano.Ledger.Keys (DSIGN, VKey (..), WitVKey (..), asWitness)
 import Cardano.Ledger.Shelley.API (applyTickNoEvents)
 import Cardano.Ledger.Shelley.API.Mempool (ApplyTxError, MempoolTx, applyTxWithFullValidation, mkMempoolEnv, mkMempoolState)
-import Cardano.Ledger.Shelley.Genesis (ShelleyGenesis (..), fromNominalDiffTimeMicro, mkShelleyGlobals)
-import Cardano.Ledger.Shelley.LedgerState (LedgerState, NewEpochState (..), curPParamsEpochStateL, EpochState (..), esLStateL, nesEsL)
+import Cardano.Ledger.Shelley.Genesis (ShelleyGenesis (..), sgActiveSlotCoeff, fromNominalDiffTimeMicro, mkShelleyGlobals)
+import Cardano.Ledger.Shelley.StabilityWindow (computeStabilityWindow)
+import Cardano.Ledger.Shelley.LedgerState (LedgerState, NewEpochState (..), curPParamsEpochStateL, epochStateGovStateL, EpochState (..), esLStateL, nesEsL)
 import qualified Cardano.Ledger.Shelley.Rules as Shelley
 import Cardano.Ledger.Shelley.Transition (EraTransition (..), createInitialState, mkShelleyTransitionConfig)
-import Cardano.Ledger.State (UTxO (..), utxoL)
+import Cardano.Ledger.State (BlsKey (..), StakePoolParams (..), UTxO (..), utxoL)
 import Cardano.Ledger.TxIn (TxId (..), TxIn (..))
 import Cardano.Ledger.Val (inject)
-import Cardano.Slotting.EpochInfo (fixedEpochInfo)
-import Cardano.Slotting.Slot (SlotNo (..))
-import Cardano.Slotting.Time (mkSlotLength)
+import Cardano.Slotting.EpochInfo (hoistEpochInfo)
+import Cardano.Slotting.Slot (EpochSize (..), SlotNo (..), WithOrigin (..))
+import Cardano.Ledger.BaseTypes.NonZero (unNonZero)
+import Cardano.Slotting.Time (mkSlotLength, slotLengthFromMillisec)
+import qualified Codec.Serialise as Serialise
 import Control.Monad (foldM)
+import Control.Monad.Except (runExcept, withExceptT)
 import Control.Monad.Reader (runReader)
 import Control.State.Transition.Extended (TRC (..), applySTS)
-import Data.Aeson (FromJSON, Value, eitherDecodeFileStrict, encode, object, (.=))
+import Data.Aeson (FromJSON, Value, eitherDecodeFileStrict, encode, object, withObject, (.:), (.=))
+import Data.Aeson.Types (parseEither)
 import qualified Data.ByteString as BS
 import qualified "base16-bytestring" Data.ByteString.Base16 as Hex
 import qualified Data.ByteString.Lazy as LBS
 import qualified Data.ByteString.Lazy.Char8 as LBS8
 import Data.Bifunctor (first)
 import Data.Foldable (toList)
+import Data.SOP.BasicFunctors (K (..))
+import Data.SOP.Counting (Exactly (..))
+import Data.SOP.Telescope (Telescope (..))
 import Data.List (isInfixOf)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Maybe (fromJust)
@@ -83,11 +93,16 @@ import qualified Data.Sequence as Seq
 import qualified Data.Sequence.Strict as SSeq
 import qualified Data.Set as Set
 import Data.Text (Text)
+import qualified Data.Text as T
 import qualified Data.Text.Encoding as Text
 import Data.Typeable (Typeable)
-import Data.Word (Word32, Word8)
+import Data.Word (Word32, Word64, Word8)
 import qualified PlutusLedgerApi.Common as P
 import Lens.Micro ((%~), (&), (.~), (^.))
+import Ouroboros.Consensus.Block (GenesisWindow (..), PerasRoundLength (..))
+import Ouroboros.Consensus.HardFork.Combinator.State.Infra (reconstructSummary)
+import Ouroboros.Consensus.HardFork.Combinator.State.Types (Current (..), HardForkState (..), Past (..), TransitionInfo (..))
+import Ouroboros.Consensus.HardFork.History (EraParams (..), Interpreter, PerasEnabled, SafeZone (..), Shape (..), initBound, interpreterToEpochInfo, mkInterpreter, pattern NoPerasEnabled, pattern PerasEnabled)
 import System.Environment (getArgs)
 import System.Exit (die)
 import System.FS.API.Types (MountPoint (..))
@@ -111,9 +126,15 @@ keyAddress :: Network -> Key -> Addr
 keyAddress network k = Addr network (KeyHashObj (hashKey (vkey k))) StakeRefNull
 
 -- | The first of these holds the outputs a case spends.
-alice, bob :: Key
+alice, bob, carol :: Key
 alice = Key 1
 bob = Key 2
+
+-- | The member of the committee.
+carol = Key 3
+
+committee :: Committee E
+committee = Committee (Map.singleton (credential carol) (EpochNo 100)) (fromJust (boundRational 1))
 
 -- | The input a state is given its `n`th output at.
 funds :: Word8 -> TxIn
@@ -129,9 +150,30 @@ witnessOf digest k =
 signedSub :: [Key] -> Tx SubTx E -> Tx SubTx E
 signedSub keys tx = tx & witsTxL . addrTxWitsL .~ Set.fromList (map (witnessOf (extractHash (hashAnnotated (tx ^. bodyTxL)))) keys)
 
-globalsOf :: ShelleyGenesis -> Globals
-globalsOf sg =
-  mkShelleyGlobals sg (fixedEpochInfo (sgEpochLength sg) (mkSlotLength (fromNominalDiffTimeMicro (sgSlotLength sg))))
+-- | The eras of `CardanoEras` (`Cardano/Block.hs:245-257`, ouroboros-consensus ea09ca5b).
+type Eras = '[(), (), (), (), (), (), (), ()]
+
+-- | The history consensus has of a chain in Dijkstra from its genesis whose tip is at the slot, with the parameters it
+-- gives each era (`byronEraParams`, `Byron/Ledger/Ledger.hs:332-348`; `shelleyEraParams`,
+-- `Shelley/Ledger/Ledger.hs:164-181`; the round length of Dijkstra, `Peras/Params.hs:243-245`).
+history :: Integer -> Integer -> ShelleyGenesis -> SlotNo -> Interpreter Eras
+history byronK byronSlotMillis sg tip = mkInterpreter . reconstructSummary shape (TransitionUnknown (At tip)) $ HardForkState inDijkstra
+  where
+    byron = EraParams (EpochSize (fromInteger byronK * 10)) (slotLengthFromMillisec byronSlotMillis) (StandardSafeZone (fromInteger byronK * 2)) (GenesisWindow (fromInteger byronK * 2)) NoPerasEnabled
+    window = computeStabilityWindow (unNonZero (sgSecurityParam sg)) (sgActiveSlotCoeff sg)
+    shelley :: PerasEnabled PerasRoundLength -> EraParams
+    shelley = EraParams (sgEpochLength sg) (mkSlotLength (fromNominalDiffTimeMicro (sgSlotLength sg))) (StandardSafeZone window) (GenesisWindow window)
+    older = ExactlyCons (shelley NoPerasEnabled)
+    shape :: Shape Eras
+    shape = Shape . ExactlyCons byron . older . older . older . older . older . older $ ExactlyCons (shelley (PerasEnabled (PerasRoundLength 90))) ExactlyNil
+    empty = TS (K (Past initBound initBound))
+    inDijkstra :: Telescope (K Past) (Current (K ())) Eras
+    inDijkstra = empty . empty . empty . empty . empty . empty . empty $ TZ (Current initBound (K ()))
+
+-- | With the clock as the ledger's configuration has it from consensus (`completeLedgerConfig`,
+-- `Shelley/Ledger/Ledger.hs:242-251`).
+globalsOf :: Interpreter Eras -> ShelleyGenesis -> Globals
+globalsOf known sg = mkShelleyGlobals sg (hoistEpochInfo (runExcept . withExceptT (T.pack . show)) (interpreterToEpochInfo known))
 
 -- | What one entry must answer, so that a case cannot be recorded for another reason than its own: a refusal names a
 -- constructor its failures must show.
@@ -159,7 +201,9 @@ flagged valid tx = (BS.concat [BS.singleton 0x83, body, wits, nil], BS.concat [B
   where
     body = enc (tx ^. bodyTxL)
     wits = enc (tx ^. witsTxL)
-    nil = BS.singleton 0xf6
+    nil = case tx ^. auxDataTxL of
+      SNothing -> BS.singleton 0xf6
+      SJust aux -> enc aux
 
 both :: Text -> Tx TopTx E -> Expect -> Case
 both n tx expected = apart n tx expected expected
@@ -219,6 +263,10 @@ cases build pp network =
     <> natives pp network
     <> plutuses build pp network
     <> balances network
+    <> horizons pp network
+    <> pools pp network
+    <> others network
+    <> bodies network
   where
     pay ins value fee = paying network ins (Coin value) (Coin fee)
     ok = signed [alice] . mkBasicTx
@@ -587,6 +635,19 @@ plutuses build pp network =
               & mintTxBodyL .~ assets
               & collateralInputsTxBodyL .~ Set.singleton (funds 1)
 
+-- | Two transactions that run one script, which is in the witnesses of the first and in an output the second refers to.
+sameScript :: PParams E -> Network -> [Tx TopTx E]
+sameScript pp network =
+  [ running [scriptOf (Runs PlutusV4)] (funds 0) id
+  , running [] (funds 2) (referenceInputsTxBodyL .~ Set.singleton (funds 50))
+  ]
+  where
+    running scripts input change =
+      signed [alice] . scripting pp given {provided = scripts, redeemed = [DijkstraGuarding (AsIx 0)], used = [PlutusV4]} . change $
+        paying network [input] (Coin 9_000_000) (Coin 1_000_000)
+          & collateralInputsTxBodyL .~ Set.singleton (funds 1)
+          & guardsTxBodyL .~ OSet.singleton (ScriptHashObj (hashScript (scriptOf (Runs PlutusV4))))
+
 -- | What a transaction says of the balance of accounts. `alice` has five ada.
 balances :: Network -> [Case]
 balances network =
@@ -624,6 +685,144 @@ balances network =
                 & inputsTxBodyL .~ Set.singleton (funds 1)
                 & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
           )
+
+-- | Bounds of validity around the last slot the clock knows, which is the last of the first epoch.
+horizons :: PParams E -> Network -> [Case]
+horizons pp network =
+  [ both "horizon-at" (running PlutusV4 end) Accepts
+  , both "horizon-past" (running PlutusV4 (end + 1)) past
+  , both "horizon-past-v1" (running PlutusV1 (end + 1)) past
+  , both "horizon-past-without-a-script" (signed [alice] (mkBasicTx (upTo (end + 1) (paying network [funds 0] (Coin 9_000_000) (Coin 1_000_000))))) Accepts
+  , both "sub-horizon-at" (below end) Accepts
+  , both "sub-horizon-past" (below (end + 1)) past
+  ]
+  where
+    end = 21_599
+    past = Refuses "TimeTranslationPastHorizon"
+    upTo :: Word64 -> TxBody l E -> TxBody l E
+    upTo slot = vldtTxBodyL .~ ValidityInterval SNothing (SJust (SlotNo slot))
+    running l slot =
+      signed [alice] . scripting pp (one l) . upTo slot $
+        paying network [lockOf (Runs l)] (Coin 9_000_000) (Coin 1_000_000) & collateralInputsTxBodyL .~ Set.singleton (funds 1)
+    one l = given {provided = [scriptOf (Runs l)], redeemed = [spending 0], data' = [datum], used = [l]}
+    below slot =
+      signed [alice] . mkBasicTx $
+        paying network [funds 0] (Coin 9_000_000) (Coin 1_000_000)
+          & collateralInputsTxBodyL .~ Set.singleton (funds 1)
+          & subTransactionsTxBodyL
+            .~ OMap.singleton
+              ( scripting pp (one PlutusV4) . upTo slot $
+                  mkBasicTxBody
+                    & inputsTxBodyL .~ Set.singleton (lockOf (Runs PlutusV4))
+                    & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
+              )
+
+blsSecret :: Word8 -> LeiosSigningKey
+blsSecret = genKeyDSIGNWithContext @LeiosDSIGN Nothing . mkSeedFromBytes . BS.replicate 32
+
+-- | The public key of the first with the proof of the second.
+blsKey :: Word8 -> Word8 -> BlsKey
+blsKey k proof = BlsKey (unproveLeiosVerificationKey (deriveLeiosVerificationKey (blsSecret k))) (createPossessionProofDSIGN (blsSecret proof))
+
+-- | Registrations of pools, with a voting key or without, and the committee's certificates.
+pools :: PParams E -> Network -> [Case]
+pools pp network =
+  [ both "pool" (registering [] [poolOf bob SNothing]) Accepts
+  , both "pool-with-a-key" (registering [] [poolOf bob (SJust (blsKey 7 7))]) Accepts
+  , both "pool-key-with-the-proof-of-another" (registering [] [poolOf bob (SJust (blsKey 7 8))]) (Refuses "BlsKeyInvalidProofOfPossession")
+  , both "pools-with-one-key" (registering [carol] [poolOf bob (SJust (blsKey 7 7)), (poolOf carol (SJust (blsKey 7 7))) {sppVrf = vrf 2}]) (Refuses "BlsKeyAlreadyRegistered")
+  , both "pools-with-one-vrf-key" (registering [carol] [poolOf bob SNothing, poolOf carol SNothing]) (Refuses "VRFKeyHashAlreadyRegistered")
+  , both "pool-below-the-least-cost" (registering [] [(poolOf bob SNothing) {sppCost = Coin 1}]) Accepts
+  , both "pool-unsigned-by-its-owner" (rich' [bob] [(poolOf bob SNothing) {sppOwners = Set.singleton (hashKey (vkey carol))}]) (Refuses "MissingVKeyWitnessesUTXOW")
+  , both "pool-wrong-network" (registering [] [(poolOf bob SNothing) {sppAccountAddress = account (if network == Testnet then Mainnet else Testnet) alice}]) (Refuses "WrongNetworkPOOL")
+  , both "pool-again-with-a-key" (registering [] [poolOf bob SNothing, poolOf bob (SJust (blsKey 7 7))] & reduced) Accepts
+  , both "sub-pool-with-a-key" (subRegistering (blsKey 7 7)) Accepts
+  , both "sub-pool-key-with-the-proof-of-another" (subRegistering (blsKey 7 8)) (Refuses "BlsKeyInvalidProofOfPossession")
+  , let (submission', block') = flagged False (failing (blsKey 7 8)) in Case "failing-script-and-the-proof-of-another" submission' block' (Refuses "BlsKeyInvalidProofOfPossession") Accepts
+  , let (submission', block') = forms (registering [] [poolOf bob (SJust (blsKey 7 7))]) in Case "pool-key-that-is-no-point" (spoilt submission') (spoilt block') Malformed Malformed
+  , both "authorize" (certified [AuthCommitteeHotKeyTxCert (credential carol) (credential bob)] id) Accepts
+  , both "authorize-and-vote" (certified [AuthCommitteeHotKeyTxCert (credential carol) (credential bob)] (voting (CommitteeVoter (credential bob)))) Accepts
+  , both "vote-of-no-member" (certified [] (voting (CommitteeVoter (credential bob)))) (Refuses "VotersDoNotExist")
+  , both "resign" (certified [ResignCommitteeColdTxCert (credential carol) SNothing] id) Accepts
+  , both "resign-and-authorize" (certified [ResignCommitteeColdTxCert (credential carol) (SJust anchor), AuthCommitteeHotKeyTxCert (credential carol) (credential bob)] id) (Refuses "CommitteeHasPreviouslyResigned")
+  ]
+  where
+    deposit = unCoin (pp ^. ppPoolDepositL)
+    vrf :: Word8 -> VRFVerKeyHash StakePoolVRF
+    vrf n = VRFVerKeyHash (castHash (hashWith id (BS.singleton n)))
+    poolOf k key = StakePoolParams (pool k) (vrf 1) key (Coin 0) (Coin 200_000_000) (fromJust (boundRational 0.05)) (account network alice) (Set.singleton (hashKey (vkey alice))) mempty SNothing
+    resigned keys tx = signed (alice : keys) (tx & witsTxL .~ mkBasicTxWits)
+    registering keys list = rich' (bob : keys) list
+    rich' keys list = resigned keys (rich network 10 (deposit * toInteger (length list)) (certsTxBodyL .~ SSeq.fromList (map RegPoolTxCert list)))
+    -- the second registration of a pool costs nothing
+    reduced tx = resigned [bob] (tx & bodyTxL . outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin (million - 1_000_000 - deposit)))))
+    certified list change = resigned [bob, carol] (rich network 10 0 ((certsTxBodyL .~ SSeq.fromList list) . change))
+    voting voter = votingProceduresTxBodyL .~ VotingProcedures (Map.singleton voter (Map.singleton (GovActionId (txIdTx (preparations network !! 1)) (GovActionIx 0)) (VotingProcedure VoteYes SNothing)))
+    subRegistering key =
+      rich network 10 deposit $
+        subTransactionsTxBodyL
+          .~ OMap.singleton
+            ( signedSub [alice, bob] . mkBasicTx $
+                mkBasicTxBody
+                  & inputsTxBodyL .~ Set.singleton (funds 1)
+                  & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
+                  & certsTxBodyL .~ SSeq.singleton (RegPoolTxCert (poolOf bob (SJust key)))
+            )
+    failing key =
+      signed [alice, bob] . scripting pp given {provided = [scriptOf (Fails PlutusV4)], redeemed = [spending script], data' = [datum], used = [PlutusV4]} $
+        paying network inputs (Coin (million + 9_000_000 - deposit)) (Coin 1_000_000)
+          & collateralInputsTxBodyL .~ Set.singleton (funds 1)
+          & certsTxBodyL .~ SSeq.singleton (RegPoolTxCert (poolOf bob (SJust key)))
+    inputs = [funds 10, lockOf (Fails PlutusV4)]
+    script = fromIntegral (Set.findIndex (lockOf (Fails PlutusV4)) (Set.fromList inputs))
+    -- the same bytes with others in the place of the key
+    spoilt raw = let (before, from) = BS.breakSubstring point raw in if BS.null from then error "no key" else before <> BS.replicate (BS.length point) 0xff <> BS.drop (BS.length point) from
+    point = rawEncodeFixedSized (blsPubKey (blsKey 7 7))
+
+-- | Auxiliary data and inputs that are all spent or absent.
+others :: Network -> [Case]
+others network =
+  [ both "auxiliary-data" (withAux (hashOf aux) (SJust aux)) Accepts
+  , both "auxiliary-data-without-its-hash" (withAux SNothing (SJust aux)) (Refuses "MissingTxBodyMetadataHash")
+  , both "auxiliary-data-missing" (withAux (hashOf aux) SNothing) (Refuses "MissingTxMetadata")
+  , both "auxiliary-data-of-another-hash" (withAux (hashOf (auxOf [0xa1, 0x01, 0x03])) (SJust aux)) (Refuses "ConflictingMetadataHash")
+  , apart "every-input-spent-but-a-sub's" (mkBasicTx (pay [funds 200] & subs)) (Refuses "AllInputsAreSpent") (Refuses "BadInputsUTxO")
+  , apart "no-inputs" (signed [alice] (mkBasicTx (pay []))) (Refuses "AllInputsAreSpent") (Refuses "InputSetEmptyUTxO")
+  ]
+  where
+    pay ins = paying network ins (Coin 9_000_000) (Coin 1_000_000)
+    aux = auxOf [0xa1, 0x01, 0x02]
+    auxOf = either (error . show) id . decodeFullAnnotator (eraProtVerLow @E) "TxAuxData" decCBOR . LBS.pack :: [Word8] -> TxAuxData E
+    hashOf = SJust . hashTxAuxData
+    withAux digest held = signed [alice] (mkBasicTx (pay [funds 0] & auxDataHashTxBodyL .~ digest) & auxDataTxL .~ held)
+    subs =
+      subTransactionsTxBodyL
+        .~ OMap.singleton
+          ( signedSub [alice] . mkBasicTx $
+              mkBasicTxBody & inputsTxBodyL .~ Set.singleton (funds 1) & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
+          )
+
+-- | Bodies in forms the encoder does not write, each signed as it is.
+bodies :: Network -> [Case]
+bodies network =
+  [ raw "body-of-open-length" (BS.singleton 0xbf <> fields <> BS.singleton 0xff) Accepts
+  , raw "body-with-an-unknown-field" (more [0x18, 0x63, 0x00]) Malformed
+  , raw "body-with-a-field-twice" (more [0x02, 0x00]) Malformed
+  , raw "body-with-no-certificates" (more [0x04, 0xd9, 0x01, 0x02, 0x80]) Malformed
+  , raw "body-with-no-withdrawals" (more [0x05, 0xa0]) Malformed
+  , raw "body-with-no-guards" (more [0x0e, 0xd9, 0x01, 0x02, 0x80]) Malformed
+  , raw "body-with-no-sub-transactions" (more [0x17, 0xd9, 0x01, 0x02, 0x80]) Malformed
+  , raw "body-with-no-donation" (more [0x16, 0x00]) Malformed
+  , raw "body-without-a-fee" (BS.cons 0xa2 (BS.take (BS.length fields - BS.length fee) fields)) Malformed
+  ]
+  where
+    body = enc (paying network [funds 0] (Coin 9_000_000) (Coin 1_000_000))
+    fields = BS.drop 1 body
+    fee = BS.cons 0x02 (enc (Coin 1_000_000))
+    more extra = BS.cons 0xa4 (fields <> BS.pack extra)
+    raw n b expected =
+      let wits = enc (mkBasicTxWits @E & addrTxWitsL .~ Set.singleton (witnessOf (castHash (hashWith id b)) alice))
+       in Case n (BS.concat [BS.singleton 0x83, b, wits, BS.singleton 0xf6]) (BS.concat [BS.singleton 0x84, b, wits, BS.pack [0xf6, 0xf5]]) expected expected
 
 -- | The limit of a transaction's reference scripts: outputs with one script of half the limit, one a byte longer.
 -- These have a state of their own, as every state after holds the scripts.
@@ -694,14 +893,17 @@ inBlock globals slot nes raw =
 
 -- | LEDGERS of a block that holds this transaction alone.
 applied :: Globals -> SlotNo -> NewEpochState E -> Tx TopTx E -> Either (NonEmpty (Conway.ConwayLedgersPredFailure E)) (NewEpochState E)
-applied globals slot nes tx =
+applied globals slot nes = appliedAll globals slot nes . pure
+
+appliedAll :: Globals -> SlotNo -> NewEpochState E -> [Tx TopTx E] -> Either (NonEmpty (Conway.ConwayLedgersPredFailure E)) (NewEpochState E)
+appliedAll globals slot nes txs =
   fmap (\ls -> nes & nesEsL . esLStateL .~ ls) $
     runReader
       ( applySTS @(Conway.LEDGERS E)
           ( TRC
               ( Shelley.LedgersEnv slot (nesEL nes) (nes ^. nesEsL . curPParamsEpochStateL) (esChainAccountState (nesEs nes))
               , nes ^. nesEsL . esLStateL
-              , Seq.singleton tx
+              , Seq.fromList txs
               )
           )
       )
@@ -710,11 +912,12 @@ applied globals slot nes tx =
 main :: IO ()
 main =
   getArgs >>= \case
-    [named, shelley, alonzo, conway, dijkstra] -> do
+    [named, byron, shelley, alonzo, conway, dijkstra] -> do
       build <- case named of
         "leios" -> pure Leios
         "12.0" -> pure Release12
         _ -> die "the build is leios or 12.0"
+      (byronK, byronSlot) <- either die pure . parseEither byronGenesis =<< readGenesis byron
       sg <- readGenesis shelley
       ag :: AlonzoGenesis <- readGenesis alonzo
       cg :: ConwayGenesis <- readGenesis conway
@@ -722,11 +925,12 @@ main =
       let tc =
             mkTransitionConfig @E dg . mkTransitionConfig cg . mkTransitionConfig NoGenesis . mkTransitionConfig ag
               . mkTransitionConfig NoGenesis . mkTransitionConfig NoGenesis $ mkShelleyTransitionConfig sg
-          globals = globalsOf sg
+          known = history byronK byronSlot sg slot
+          globals = globalsOf known sg
           network = sgNetworkId sg
           slot = SlotNo 10
       genesis <- injectIntoTestState (ioHasFS (MountPoint "/nonexistent")) tc (createInitialState tc)
-      let ticked outputs = applyTickNoEvents globals (genesis & utxoL .~ outputs) slot
+      let ticked outputs = applyTickNoEvents globals (genesis & utxoL .~ outputs & nesEsL . epochStateGovStateL . committeeGovStateL .~ SJust committee) slot
           UTxO common = utxo network
           pp = ticked (utxo network) ^. nesEsL . curPParamsEpochStateL
       prepared <-
@@ -734,20 +938,28 @@ main =
           (\before tx -> either (die . ("a preparation is refused: " <>) . show) pure (applied globals slot before tx))
           (ticked (utxo network))
           (preparations network)
-      recorded globals slot prepared (cases build pp network)
-      recorded globals slot (ticked (UTxO (common <> Map.fromList (sizeOutputs pp network)))) (sizes network)
-    _ -> die "arguments: leios or 12.0, and the Shelley, Alonzo, Conway and Dijkstra genesis files"
+      -- LEDGERS hands the scripts a transaction read on to the next one, and the engine starts each without them
+      let pair = sameScript pp network
+          state = Plain.serialize'
+      case (appliedAll globals slot prepared pair, foldM (applied globals slot) prepared pair) of
+        (Right together, Right apart') | state together == state apart' -> pure ()
+        _ -> die "two transactions of a block give another state than one after the other"
+      recorded known globals slot prepared (cases build pp network)
+      recorded known globals slot (ticked (UTxO (common <> Map.fromList (sizeOutputs pp network)))) (sizes network)
+    _ -> die "arguments: leios or 12.0, and the Byron, Shelley, Alonzo, Conway and Dijkstra genesis files"
   where
+    byronGenesis = withObject "Byron genesis" $ \o ->
+      (,) <$> (o .: "protocolConsts" >>= (.: "k")) <*> (read <$> (o .: "blockVersionData" >>= (.: "slotDuration")))
     readGenesis :: FromJSON g => FilePath -> IO g
     readGenesis f = either (die . ((f <> ": ") <>)) pure =<< eitherDecodeFileStrict f
 
 -- | A line with the state, and one for each case.
-recorded :: Globals -> SlotNo -> NewEpochState E -> [Case] -> IO ()
-recorded globals slot nes list = do
+recorded :: Interpreter Eras -> Globals -> SlotNo -> NewEpochState E -> [Case] -> IO ()
+recorded known globals slot nes list = do
   case [e | (_, Left e) <- results] of
     [] -> pure ()
     wrong -> die (unlines wrong)
-  LBS8.putStrLn (encode (object ["slot" .= unSlotNo slot, "state" .= hex (Plain.serialize' nes)]))
+  LBS8.putStrLn (encode (object ["slot" .= unSlotNo slot, "history" .= hex (LBS.toStrict (Serialise.serialise known)), "state" .= hex (Plain.serialize' nes)]))
   sequence_
     [ LBS8.putStrLn . encode $
         object
