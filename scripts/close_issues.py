@@ -31,8 +31,8 @@ from pr_policy import COMMIT, REPOSITORY, PolicyError, require  # noqa: E402
 
 BRANCH = "dev"
 UNREAD = re.compile(r"<!--.*?(?:-->|\Z)"
-                    r"|^(?P<indent>[ \t]*)(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?P<fence>(?P<mark>[`~])(?P=mark){2,}).*?"
-                    r"(?:^(?:(?P=indent))? {0,3}(?P=fence)(?P=mark)*[ \t]*$|\Z)"
+                    r"|^(?P<indent>[ \t]*)(?P<item>(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)+)?(?P<fence>(?P<mark>[`~])(?P=mark){2,}).*?"
+                    r"(?:^(?(item)[ \t]*|(?:(?P=indent))? {0,3})(?P=fence)(?P=mark)*[ \t]*$|\Z)"
                     r"|<(?P<tag>code|pre)(?:\s[^<>]*)?>.*?(?:</(?P=tag)\s*>|\Z)"
                     r"|^(?: {4}|\t)[^\n]*|(?P<ticks>`+)[^`].*?(?P=ticks)",
                     re.DOTALL | re.MULTILINE | re.IGNORECASE)

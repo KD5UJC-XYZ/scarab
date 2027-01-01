@@ -241,6 +241,13 @@ jobs:
           # the App's own, of this repository's branch: not one of a fork's branch of that name, nor one a person opened
           number=$(gh pr list --head "$branch" --state open --json number,isCrossRepository,author \
             --jq '[.[] | select((.isCrossRepository | not) and .author.login == env.APP)][0].number // empty')
+          # a push would rewrite the pull request of whoever else has one open from that branch
+          others=$(gh pr list --head "$branch" --state open --json number,isCrossRepository,author \
+            --jq '[.[] | select((.isCrossRepository | not) and .author.login != env.APP) | .number] | join(", ")')
+          if [ -n "$others" ]; then
+            echo "::error::the branch $branch has an open pull request that is not the App's: $others. Close it first."
+            exit 1
+          fi
           # One from before work landed on the target of now is pointed at it first: the push below then runs its checks
           # against the right branch, which a change of the base alone does not.
           if [ -n "$number" ] && [ "$(gh pr view "$number" --json baseRefName --jq .baseRefName)" != "$TARGET" ]; then

@@ -81,7 +81,7 @@ class NamedTest(unittest.TestCase):
 
     def test_code_and_comments_are_not_read(self):
         for body in ("`closes #5`", "``a ` closes #5``", "```\ncloses #5\n```", "~~~\r\ncloses #5\r\n~~~",
-                     "  ~~~\ncloses #5\n  ~~~", "- ~~~text\n  closes #5\n  ~~~", "1. ```\n   closes #5\n   ```", "- a\n\n  ```\n  closes #5\n  ```", "    closes #5\n", "\tcloses #5\n",
+                     "  ~~~\ncloses #5\n  ~~~", "- ~~~text\n  closes #5\n  ~~~", "1. ```\n   closes #5\n   ```", "10. ```\n    closes #5\n    ```", "- a\n\n  ```\n  closes #5\n  ```", "    closes #5\n", "\tcloses #5\n",
                      "<code>closes #5</code>", "<PRE class='x'>\ncloses #5\n</PRE>", "~~~\n~~~example\ncloses #5\n~~~",
                      "~~~\n    ~~~\ncloses #5\n~~~", "~~~\n~~~`\ncloses #5\n~~~", "~~~~\n~~~\ncloses #5\n~~~~~",
                      "<!-- closes #5 -->", "<!-- closes #5"):
