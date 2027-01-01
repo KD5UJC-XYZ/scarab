@@ -126,6 +126,11 @@ object LeiosImmutableTip:
   */
 enum LeiosNotifyEvent:
   case Announced(connection: Long, point: EbPoint, relay: ShouldRelay, age: FiniteDuration)
+  case AnnouncementDeferred(
+      connection: Long,
+      point: EbPoint,
+      rbHash: xyz.kd5ujc.scarab.codec.Bytes
+  )
   case BlockOffered(connection: Long, point: EbPoint, ebSize: BytesSize)
   case BlockTxsOffered(connection: Long, point: EbPoint)
   case VoteAcquired(connection: Long, vote: Vote, tally: VoteTally)
@@ -196,9 +201,9 @@ private[node] final class LeiosNotifyHandling[F[_]](
 
   /** One reply in its turn, with what was read of it ahead ([[prepare]]); refused as [[handle]]. */
   def arrived(arrival: LeiosNotifyArrival)(using Raise[F, PeerError]): F[Unit] =
-    arrival match
+    rejudged *> (arrival match
       case LeiosNotifyArrival.Votes(vs)    => votesOf(vs)
-      case LeiosNotifyArrival.Other(other) => answered(other)
+      case LeiosNotifyArrival.Other(other) => answered(other))
 
   private def answered(
       notification: LeiosNotification.Announcement | LeiosNotification.BlockOffer |
@@ -238,33 +243,55 @@ private[node] final class LeiosNotifyHandling[F[_]](
     */
   private def announced(anc: AnnouncingHeader)(using Raise[F, PeerError]): F[Unit] =
     (view.immutable, peerState.get).flatMapN { (imm, st) =>
+      def counted(outcome: AnnouncementOutcome): LeiosNotifyPeerState =
+        st.copy(announcements = outcome.announcements)
+          .announcedBlock(anc.headerHash, anc.fields.election.slot)
       LeiosNotifyPeerState
-        .onAnnouncement[F, Validated](
-          validity(imm, _),
-          (a, v) =>
-            LeiosChainSync.processCentrally(shared, central)(
-              v.relay,
-              a,
-              v.onset,
-              v.acceptedAt
-            ) *>
-              events(LeiosNotifyEvent.Announced(connection, a.fields.point, v.relay, v.age)),
-          st.announcements,
-          anc
-        )
+        .onAnnouncement[F, Validated](validity(imm, _), processed, st.announcements, anc)
         .value
         .flatMap {
           case Left(error) =>
             refused[F, Unit](
               LeiosNotifyFault.Announcement(anc.header.slot, anc.headerHash, error)
             )
-          case Right(AnnouncementOutcome.Recorded(announcements)) =>
-            peerState.set(
-              st.copy(announcements = announcements)
-                .announcedBlock(anc.headerHash, anc.fields.election.slot)
-                .prunedToImmTip(imm.slot)
-            )
-          case Right(AnnouncementOutcome.Deferred) => F.unit
+          case Right(outcome: AnnouncementOutcome.Recorded) =>
+            peerState.set(counted(outcome).prunedToImmTip(imm.slot))
+          case Right(outcome: AnnouncementOutcome.Deferred) =>
+            peerState.set(counted(outcome).deferring(anc).prunedToImmTip(imm.slot)) *>
+              events(
+                LeiosNotifyEvent.AnnouncementDeferred(connection, anc.fields.point, anc.headerHash)
+              )
+        }
+    }
+
+  /** A validated announcement processed centrally and told ([[LeiosChainSync.processCentrally]]).
+    */
+  private def processed(anc: AnnouncingHeader, v: Validated): F[Unit] =
+    LeiosChainSync.processCentrally(shared, central)(v.relay, anc, v.onset, v.acceptedAt) *>
+      events(LeiosNotifyEvent.Announced(connection, anc.fields.point, v.relay, v.age))
+
+  /** The peer's deferred announcements judged again before its next reply is taken
+    * ([[LeiosNotifyPeerState.rejudged]]), those below the immutable tip dropped first: the block
+    * one extends may have arrived since. Dingo's prototype judges them again after ledger activity
+    * (`retryDeferredLeiosAnnouncements`, dingo 26b3e8653 `ouroboros/leiosnotify.go:3680-3687`);
+    * this client has its peer's replies for its clock, and a peer that sends no more leaves the
+    * announcement to the block's arrival over ChainSync.
+    */
+  private def rejudged(using Raise[F, PeerError]): F[Unit] =
+    peerState.get.flatMap { st =>
+      if st.deferred.isEmpty then F.unit
+      else
+        view.immutable.flatMap { imm =>
+          LeiosNotifyPeerState
+            .rejudged[F, Validated](validity(imm, _), processed, st.prunedToImmTip(imm.slot))
+            .value
+            .flatMap {
+              case Left((anc, error)) =>
+                refused[F, Unit](
+                  LeiosNotifyFault.Announcement(anc.header.slot, anc.headerHash, error)
+                )
+              case Right(next) => peerState.set(next)
+            }
         }
     }
 

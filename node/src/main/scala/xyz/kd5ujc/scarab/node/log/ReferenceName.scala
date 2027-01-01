@@ -92,11 +92,11 @@ object ReferenceName:
         EventKind.Stalled | EventKind.StallState | EventKind.StallDump | EventKind.StallExit |
         EventKind.HeadersChecked | EventKind.ChainSyncRounds | EventKind.SlowFetch |
         EventKind.LeiosNotifyAnnouncement | EventKind.LeiosNotifyOffer |
-        EventKind.LeiosVoteAcquired | EventKind.LeiosCertified | EventKind.TraceGDDEvent |
-        EventKind.BecomingObjector | EventKind.BlockedOnJump | EventKind.InitializedAsDynamo |
-        EventKind.NoLongerDynamo | EventKind.NoLongerObjector | EventKind.SentJumpInstruction |
-        EventKind.RotatedDynamo | EventKind.PeerStarvedUs | EventKind.LedgerEpoch |
-        EventKind.Connection | EventKind.Inbound | EventKind.ServerStarted |
+        EventKind.LeiosNotifyDeferred | EventKind.LeiosVoteAcquired | EventKind.LeiosCertified |
+        EventKind.TraceGDDEvent | EventKind.BecomingObjector | EventKind.BlockedOnJump |
+        EventKind.InitializedAsDynamo | EventKind.NoLongerDynamo | EventKind.NoLongerObjector |
+        EventKind.SentJumpInstruction | EventKind.RotatedDynamo | EventKind.PeerStarvedUs |
+        EventKind.LedgerEpoch | EventKind.Connection | EventKind.Inbound | EventKind.ServerStarted |
         EventKind.AcceptConnection | EventKind.AcceptError | EventKind.ServerStopped |
         EventKind.ServerError | EventKind.RemoteAcceptError | EventKind.RemoteServerStopped |
         EventKind.RemoteServerError | EventKind.PeerSelectionTargets |

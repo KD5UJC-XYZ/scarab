@@ -35,20 +35,28 @@ enum AnnouncementVerdict[+V]:
   /** `VerdictProcess`. */
   case Process(validated: V)
 
-  /** No verdict yet, and none of the reference: the header reuses an operational certificate and
+  /** No verdict yet, and none of the reference's: the header reuses an operational certificate and
     * this node does not hold the block it extends, so it cannot say whether the chain shows the
-    * certificate. Dingo's prototype holds such an announcement back and judges it again
-    * (`deferLeiosAnnouncement`, dingo 615343434b `ouroboros/leiosnotify.go:3432, 3524-3570`); here
-    * it is not recorded, so that the peer's sending it again is judged then and is no repeat.
+    * certificate. The reference judges an announcement by the immutable tip's state alone, never by
+    * the block it extends, and counts every announcement it does not refuse, so that the offers and
+    * votes that follow are held to it (ouroboros-consensus e77b540d
+    * `MiniProtocol/LeiosNotify/Client/Announcements/Validation.hs:11-18, 246-283`,
+    * `Client/State.hs:325-342`). So here the announcement is counted as the peer's, nothing is run
+    * for it, and it is kept among the peer's deferred announcements to be judged again
+    * ([[LeiosNotifyPeerState.rejudged]]), as Dingo's prototype keeps it (`deferLeiosAnnouncement`,
+    * dingo 26b3e8653 `ouroboros/leiosnotify.go:3438-3452, 3562-3596`).
     */
   case Defer
 
-/** What an announcement left of the peer's announcements: recorded among them, or put off with
-  * nothing recorded ([[AnnouncementVerdict.Defer]]).
+/** What an announcement left of the peer's announcements: recorded among them, or recorded and put
+  * off with nothing run for it yet ([[AnnouncementVerdict.Defer]]).
   */
 enum AnnouncementOutcome:
+  /** The peer's announcements with this one counted. */
+  def announcements: LeiosAnnouncements[AnnouncingHeader]
+
   case Recorded(announcements: LeiosAnnouncements[AnnouncingHeader])
-  case Deferred
+  case Deferred(announcements: LeiosAnnouncements[AnnouncingHeader])
 
 /** What one LeiosNotify client remembers of its upstream peer (`LeiosNotifyPeerState`,
   * `LeiosDemoLogic.hs` 2140-2164 at ouroboros-consensus 2416493b): the slot its announcements and
@@ -64,7 +72,8 @@ final case class LeiosNotifyPeerState(
     announcements: LeiosAnnouncements[AnnouncingHeader],
     offers: SortedMap[EbPoint, PeerOffer],
     announcedRbHashes: Map[Bytes, Word64],
-    votes: Set[(Word64, SeatId)]
+    votes: Set[(Word64, SeatId)],
+    deferred: Map[Bytes, AnnouncingHeader]
 ):
   /** `pruneLeiosNotifyPeerStateToImmTip` (`LeiosDemoLogic.hs` 2166-2187): to the immutable tip's
     * slot, where it is above the slot pruned to; at the origin, or a tip not above it, unchanged.
@@ -80,7 +89,8 @@ final case class LeiosNotifyPeerState(
           announcements.prunedToImmTip(tip),
           offers.dropWhile((point, _) => point.slot.toBigInt < tip.toBigInt),
           announcedRbHashes.filter((_, slot) => slot.toBigInt >= tip.toBigInt),
-          votes.filter((slot, _) => slot.toBigInt >= tip.toBigInt)
+          votes.filter((slot, _) => slot.toBigInt >= tip.toBigInt),
+          deferred.filter((_, anc) => anc.fields.election.slot.toBigInt >= tip.toBigInt)
         )
       case Some(_) | None => this
 
@@ -90,6 +100,16 @@ final case class LeiosNotifyPeerState(
     */
   def announcedBlock(rbHash: Bytes, slot: Word64): LeiosNotifyPeerState =
     copy(announcedRbHashes = announcedRbHashes.updated(rbHash, slot))
+
+  /** `anc`, counted as this peer's and put off ([[AnnouncementVerdict.Defer]]), kept to be judged
+    * again by its announcing block's hash; not kept where the peer already has
+    * [[LeiosNotifyPeerState.maxDeferred]] put off, and then only the block's arrival over ChainSync
+    * processes it.
+    */
+  def deferring(anc: AnnouncingHeader): LeiosNotifyPeerState =
+    if deferred.sizeIs < LeiosNotifyPeerState.maxDeferred then
+      copy(deferred = deferred.updated(anc.headerHash, anc))
+    else this
 
   /** Whether this peer sent the announcing block of `rbHash`: a vote for any other costs it the
     * connection (`ExnLeiosVoteWithoutAnnouncement`, ouroboros-consensus a65b396b
@@ -161,8 +181,43 @@ object LeiosNotifyPeerState:
       LeiosAnnouncements.empty,
       SortedMap.empty,
       Map.empty,
-      Set.empty
+      Set.empty,
+      Map.empty
     )
+
+  /** How many announcements of one peer are kept to be judged again: what Dingo's prototype keeps
+    * of one connection (`leiosMaxDeferredAnnouncementsPerSource`, dingo 26b3e8653
+    * `ouroboros/leiosnotify.go:148-151`).
+    */
+  val maxDeferred: Int = 16
+
+  /** The peer's deferred announcements judged again, in the order of their slots: one still put off
+    * is kept; one to process is run and kept no longer; one ignored, or too old by now, is kept no
+    * longer and nothing is run, its arrival having been in time; one now invalid refuses the peer
+    * with it, as it would have on arrival. The announcements stay counted whatever the verdict.
+    */
+  def rejudged[F[_]: Monad, V](
+      validate: AnnouncingHeader => F[AnnouncementVerdict[V]],
+      process: (AnnouncingHeader, V) => F[Unit],
+      st: LeiosNotifyPeerState
+  ): EitherT[F, (AnnouncingHeader, AnnouncementError), LeiosNotifyPeerState] =
+    type Refusal = (AnnouncingHeader, AnnouncementError)
+    type Step[A] = EitherT[F, Refusal, A]
+    st.deferred.values.toVector
+      .sortBy(anc => (anc.fields.election.slot.toBigInt, anc.headerHash.hex))
+      .foldM[Step, LeiosNotifyPeerState](st) { (acc, anc) =>
+        val settled = acc.copy(deferred = acc.deferred - anc.headerHash)
+        EitherT[F, Refusal, LeiosNotifyPeerState](validate(anc).flatMap {
+          case AnnouncementVerdict.Defer => Monad[F].pure(acc.asRight[Refusal])
+          case AnnouncementVerdict.Process(validated) =>
+            process(anc, validated).as(settled.asRight[Refusal])
+          case AnnouncementVerdict.Ignore | AnnouncementVerdict.TooOld =>
+            Monad[F].pure(settled.asRight[Refusal])
+          case AnnouncementVerdict.Invalid(invalidity) =>
+            val refusal: Refusal = (anc, AnnouncementError.Invalid(invalidity))
+            Monad[F].pure(refusal.asLeft[LeiosNotifyPeerState])
+        })
+      }
 
   /** `onAnnouncement` (`LeiosDemoLogic/Announcements.hs` 201-232 at ouroboros-consensus 2416493b):
     * the announcement counted against this peer's first ([[LeiosAnnouncements.extendLive]]: a
@@ -193,7 +248,7 @@ object LeiosNotifyPeerState:
         case AnnouncementVerdict.Ignore =>
           EitherT.rightT[F, AnnouncementError](AnnouncementOutcome.Recorded(next))
         case AnnouncementVerdict.Defer =>
-          EitherT.rightT[F, AnnouncementError](AnnouncementOutcome.Deferred)
+          EitherT.rightT[F, AnnouncementError](AnnouncementOutcome.Deferred(next))
         case AnnouncementVerdict.Process(validated) =>
           EitherT.liftF(process(anc, validated).as(AnnouncementOutcome.Recorded(next)))
     yield kept

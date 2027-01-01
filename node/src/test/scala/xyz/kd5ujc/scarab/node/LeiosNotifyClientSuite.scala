@@ -437,47 +437,117 @@ class LeiosNotifyClientSuite extends FailsOnUncaught:
       }
   }
 
+  // The reference counts every announcement it does not refuse, and holds the peer's later offers
+  // and votes to it (ouroboros-consensus e77b540d `MiniProtocol/LeiosNotify/Client/State.hs:241-242,
+  // 325-342, 482-483`); an announcement put off is counted the same, and judged again later.
   dirs.test(
     "an announcement that reuses a certificate after a block this node does not hold is put " +
-      "off: not processed, its peer kept, and judged again when it comes again"
+      "off: counted as its peer's, its offers and votes taken, and judged once the block is held"
   ) { dir =>
     node(dir).use { (fetch, _) =>
+      val p = first.fields.point
       for
-        votes <- noCommittee
+        votes <- LeiosVotes.create[IO](IO.pure(Right(Some(committee))), IO.pure(_ => true))
         events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
-        answers <- Ref.of[IO, Vector[AnnouncedReuse]](
-          Vector(AnnouncedReuse.ParentNotHeld, AnnouncedReuse.ParentNotHeld, AnnouncedReuse.Shown)
-        )
-        next = answers.modify(as => (as.drop(1), as.headOption.getOrElse(AnnouncedReuse.Shown)))
-        result <- handling(fetch, view(1.second, reused = next), votes, events) { (h, _) =>
+        held <- Ref.of[IO, AnnouncedReuse](AnnouncedReuse.ParentNotHeld)
+        result <- handling(fetch, view(1.second, reused = held.get), votes, events) { (h, _) =>
           for
             one <- peer(h.handle(announcement("announcing")))
-            two <- peer(h.handle(announcement("announcing")))
+            body <- peer(h.handle(LeiosNotification.BlockOffer(p, Word32.wrap(2000))))
+            voting <- peer(h.handle(LeiosNotification.Votes(Vector(vote(0)))))
             _ <- focused(fetch)
             between <- (fetch.shared.outstanding.get, events.get).tupled
-            three <- peer(h.handle(announcement("announcing")))
-            four <- peer(h.handle(announcement("announcing")))
-          yield (one, two, between, three, four)
+            _ <- held.set(AnnouncedReuse.Shown)
+            closure <- peer(h.handle(LeiosNotification.BlockTxsOffer(p)))
+            again <- peer(h.handle(announcement("announcing")))
+          yield (one, body, voting, between, closure, again)
         }
         _ <- focused(fetch)
         outstanding <- fetch.shared.outstanding.get
         told <- events.get
       yield
-        val (one, two, (before, toldBefore), three, four) = result
+        val (one, body, voting, (before, toldBefore), closure, again) = result
         assertEquals(one, Right(()))
-        assertEquals(two, Right(()), "put off twice, the second no repeat")
-        assert(!before.elFocus.contains(first.fields.election))
-        assertEquals(toldBefore, Vector.empty)
-        assertEquals(three, Right(()))
-        assertEquals(outstanding.elFocus.get(first.fields.election), Some(first.fields.ebHash))
-        assertEquals(told.size, 1)
-        // once judged it is recorded, and the peer's sending it again is the repeat it was not
+        assertEquals(body, Right(()), "the offer of a deferred announcement's block is no fault")
+        assertEquals(voting, Right(()), "nor is a vote for its announcing block")
+        assert(!before.elFocus.contains(first.fields.election), "nothing processed while put off")
         assertEquals(
-          four.left.toOption.collect {
+          toldBefore.collect { case e: LeiosNotifyEvent.AnnouncementDeferred => e },
+          Vector(LeiosNotifyEvent.AnnouncementDeferred(connection, p, first.headerHash))
+        )
+        assert(!toldBefore.exists(_.isInstanceOf[LeiosNotifyEvent.Announced]))
+        assertEquals(closure, Right(()))
+        // judged before the closure offer was taken: processed once, and told
+        assertEquals(outstanding.elFocus.get(first.fields.election), Some(first.fields.ebHash))
+        assertEquals(told.count(_.isInstanceOf[LeiosNotifyEvent.Announced]), 1)
+        // it was counted on arrival, so the peer's sending it again is a repeat, as the reference's
+        assertEquals(
+          again.left.toOption.collect {
             case PeerError.LeiosNotify(LeiosNotifyFault.Announcement(_, _, e)) => e
           },
           Some(AnnouncementError.Repeat)
         )
+    }
+  }
+
+  dirs.test(
+    "a deferred announcement whose block, once held, does not show the certificate refuses the " +
+      "peer at its next reply"
+  ) { dir =>
+    node(dir).use { (fetch, _) =>
+      for
+        votes <- noCommittee
+        events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+        held <- Ref.of[IO, AnnouncedReuse](AnnouncedReuse.ParentNotHeld)
+        error = Praos2.notShown(first.header)
+        result <- handling(fetch, view(1.second, reused = held.get), votes, events) { (h, _) =>
+          for
+            one <- peer(h.handle(announcement("announcing")))
+            _ <- held.set(AnnouncedReuse.NotShown(error))
+            two <- peer(
+              h.handle(LeiosNotification.BlockOffer(first.fields.point, Word32.wrap(2000)))
+            )
+          yield (one, two)
+        }
+      yield
+        assertEquals(result._1, Right(()))
+        assertEquals(
+          result._2.left.toOption.collect {
+            case PeerError.LeiosNotify(LeiosNotifyFault.Announcement(_, _, e)) => e
+          },
+          Some(AnnouncementError.Invalid(AnnouncementInvalidity.HeaderInvalid(error)))
+        )
+    }
+  }
+
+  dirs.test(
+    "an offer of an endorser block the peer never announced is refused, another announcement " +
+      "of its being put off or not"
+  ) { dir =>
+    node(dir).use { (fetch, _) =>
+      val unannounced = next.fields.point
+      for
+        votes <- noCommittee
+        events <- Ref.of[IO, Vector[LeiosNotifyEvent]](Vector.empty)
+        result <- handling(
+          fetch,
+          view(1.second, reused = IO.pure(AnnouncedReuse.ParentNotHeld)),
+          votes,
+          events
+        ) { (h, _) =>
+          peer(h.handle(announcement("announcing"))) *>
+            peer(h.handle(LeiosNotification.BlockOffer(unannounced, Word32.wrap(2000))))
+        }
+      yield assertEquals(
+        result,
+        Left(
+          PeerError.LeiosNotify(
+            LeiosNotifyFault.Offer(
+              InvalidOffer.BlockOfferWithoutAnnouncement(unannounced, Word32.wrap(2000))
+            )
+          )
+        )
+      )
     }
   }
 

@@ -187,6 +187,12 @@ enum EventKind(val area: Area, val severity: Severity):
     */
   case LeiosNotifyAnnouncement extends EventKind(Area.Chain, Severity.Debug)
   case LeiosNotifyOffer extends EventKind(Area.Chain, Severity.Debug)
+
+  /** An announcement counted as its peer's and put off, this node not holding the block its header
+    * extends ([[xyz.kd5ujc.scarab.consensus.leios.AnnouncementVerdict.Defer]]); no line of the
+    * reference's.
+    */
+  case LeiosNotifyDeferred extends EventKind(Area.Chain, Severity.Debug)
   case LeiosVoteAcquired extends EventKind(Area.Chain, Severity.Info)
   case LeiosCertified extends EventKind(Area.Chain, Severity.Info)
 

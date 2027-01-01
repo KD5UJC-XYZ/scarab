@@ -233,16 +233,60 @@ class LeiosNotifyPeerStateSuite extends munit.FunSuite:
     case AnnouncementOutcome.Recorded(announcements) => announcements
   }
 
-  test("a verdict put off records nothing and runs nothing, so the same header is judged again") {
+  test("a verdict put off counts the announcement and runs nothing: the peer's offer is no fault") {
     val empty = LeiosAnnouncements.empty[AnnouncingHeader]
     val (deferred, ran) = on(AnnouncementVerdict.Defer, empty, a)
-    assertEquals(deferred, Right(AnnouncementOutcome.Deferred))
     assertEquals(ran, Vector.empty)
-    // the peer's announcements are as they were: the header again is no repeat
-    val (again, processed) = on(AnnouncementVerdict.Process(7), empty, a)
-    assertEquals(processed, Vector(7))
-    assert(recorded(again).exists(_.live.contains(a.fields.election)))
-    // and where the peer had announced it before, the repeat is refused before any verdict
+    val kept = deferred.toOption.collect { case AnnouncementOutcome.Deferred(counted) => counted }
+    assert(kept.exists(_.live.contains(a.fields.election)), "the deferred announcement is counted")
+    // the peer's body offer of the endorser block it announced is held to that announcement
+    val st = LeiosNotifyPeerState.empty.copy(announcements = kept.getOrElse(empty))
+    val bound: Either[Nothing, Option[Word32]] = Right(Some(Word32.wrap(40000L)))
+    assert(st.blockOffer(point, size)(bound).isRight)
+    // and an offer of one it never announced is refused all the same
+    val other = EbPoint(point.slot, eb(9))
+    assertEquals(
+      st.blockOffer(other, size)(bound),
+      Left(InvalidOffer.BlockOfferWithoutAnnouncement(other, Word32.wrap(1234L)))
+    )
+    // where the peer had announced it before, the repeat is refused before any verdict
     val one = withAnnounced(a).announcements
     assertEquals(on(AnnouncementVerdict.Defer, one, a)._1, Left(AnnouncementError.Repeat))
+  }
+
+  private def again(
+      verdict: AnnouncementVerdict[Int],
+      st: LeiosNotifyPeerState
+  ): (Either[(AnnouncingHeader, AnnouncementError), LeiosNotifyPeerState], Vector[Int]) =
+    type Ran[A] = Writer[Vector[Int], A]
+    val (processed, result) = LeiosNotifyPeerState
+      .rejudged[Ran, Int](_ => Writer.value(verdict), (_, v) => Writer.tell(Vector(v)), st)
+      .value
+      .run
+    (result, processed)
+
+  test("a deferred announcement judged again: kept, run once processed, or dropped") {
+    val st = withAnnounced(a).deferring(a)
+    assertEquals(st.deferred.keySet, Set(a.headerHash))
+    assertEquals(again(AnnouncementVerdict.Defer, st), (Right(st), Vector.empty))
+    val settled = st.copy(deferred = Map.empty)
+    assertEquals(again(AnnouncementVerdict.Process(3), st), (Right(settled), Vector(3)))
+    assertEquals(again(AnnouncementVerdict.Ignore, st), (Right(settled), Vector.empty))
+    // too old by now is no fault of the peer's: it arrived in time
+    assertEquals(again(AnnouncementVerdict.TooOld, st), (Right(settled), Vector.empty))
+    assertEquals(
+      again(AnnouncementVerdict.Invalid(AnnouncementInvalidity.OutsideHorizon), st)._1,
+      Left((a, AnnouncementError.Invalid(AnnouncementInvalidity.OutsideHorizon)))
+    )
+    // it stays counted whatever the verdict
+    assert(again(AnnouncementVerdict.Process(3), st)._1.exists(_.announcedIt(point)))
+  }
+
+  test("a peer's deferred announcements are bounded, and pruned with the immutable tip") {
+    val bound = LeiosNotifyPeerState.maxDeferred
+    val many = (1 to bound + 4).map(i => announcing(100 + i, ebHash = i, hash = 40 + i))
+    val st = many.foldLeft(LeiosNotifyPeerState.empty)(_.deferring(_))
+    assertEquals(st.deferred.size, bound)
+    assertEquals(st.deferred.keySet, many.take(bound).map(_.headerHash).toSet)
+    assertEquals(st.prunedToImmTip(Some(w64(110))).deferred.size, bound - 9)
   }

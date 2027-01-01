@@ -888,6 +888,7 @@ object LogSamples:
         xyz.kd5ujc.scarab.consensus.leios.BytesSize.wrap(149L)
       ),
       LeiosNotifyEvent.BlockTxsOffered(3L, leiosPoint),
+      LeiosNotifyEvent.AnnouncementDeferred(3L, leiosPoint, announcing.bytes),
       LeiosNotifyEvent.VoteAcquired(
         3L,
         vote,

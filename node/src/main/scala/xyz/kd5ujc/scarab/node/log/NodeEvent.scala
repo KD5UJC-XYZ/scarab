@@ -807,6 +807,13 @@ private def leiosNotify(event: LeiosNotifyEvent): Line =
         "relayed" -> (relay == ShouldRelay.DoRelay).asJson,
         "ageMillis" -> age.toMillis.asJson
       )
+    case LeiosNotifyEvent.AnnouncementDeferred(connection, point, rbHash) =>
+      EventKind.LeiosNotifyDeferred.line(
+        "connection" -> connection.asJson,
+        "slot" -> point.slot.toBigInt.asJson,
+        "ebHash" -> point.hash.bytes.hex.asJson,
+        "rbHash" -> rbHash.hex.asJson
+      )
     case LeiosNotifyEvent.BlockOffered(connection, point, size) =>
       EventKind.LeiosNotifyOffer.line(
         "connection" -> connection.asJson,
