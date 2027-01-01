@@ -79,6 +79,15 @@ function commits(request) {
     .split('\n').filter(Boolean).map(sha => ({sha, message: git(request.repo, 'show', '-s', '--format=%B', sha),
       files: git(request.repo, 'diff-tree', '--root', '--no-commit-id', '--name-only', '-r', sha).split('\n').filter(Boolean)}));
 }
+// The proposal that the source already holds, unless its preparation was given up. On a release branch the commits that
+// it was made of came with a merge, which the first-parent history above does not go into.
+function heldVersion(request) {
+  const held = blob(request.repo, request.source, PROPOSAL);
+  if (held === undefined) return undefined;
+  const {version} = JSON.parse(held);
+  const prepared = blob(request.repo, request.source, `.release/changelog/${version}.json`);
+  return prepared !== undefined && JSON.parse(prepared).state !== 'pending-publication' ? undefined : Version.parse(version);
+}
 function updater(beforeSha256, content) {
   return {updateContent(before) {
     requireThat((before === undefined ? null : sha256(before)) === beforeSha256, 'frozen file preimage changed');
@@ -105,6 +114,7 @@ async function prepare(request, scm) {
     JSON.stringify(config.packages) === JSON.stringify({'.': {}}) && !config['release-as'],
     'unsupported alternate proposal/rendering path');
   const history = commits(request);
+  const held = heldVersion(request);
   requireThat(history.length > 0, 'no commits after approved baseline');
   let frozen;
   let receipt;
@@ -118,15 +128,22 @@ async function prepare(request, scm) {
       const next = standard.bump(previous, changes);
       const automatic = new Version(next.major, next.minor, next.patch,
         request.channel === 'prod' ? undefined : `${CHANNELS[request.channel]}.${request.ordinal}`);
-      if (!request.nextVersion) return automatic;
+      const components = v => [v.major, v.minor, v.patch];
+      const lower = (a, b) => {
+        const first = components(a).findIndex((value, index) => value !== components(b)[index]);
+        return first !== -1 && components(a)[first] < components(b)[first];
+      };
+      const atLeastHeld = version => {
+        requireThat(!held || !lower(version, held), `${version} is lower than ${held}, which the source already holds: select the next version`);
+        return version;
+      };
+      if (!request.nextVersion) return atLeastHeld(automatic);
       requireThat(typeof request.overrideReason === 'string' && request.overrideReason.trim(), 'version override needs explicit review rationale');
       const selected = Version.parse(request.nextVersion);
       requireThat(selected.toString() === request.nextVersion && !selected.build &&
         selected.preRelease === automatic.preRelease, 'version override must be canonical and match selected channel/ordinal');
-      const components = v => [v.major, v.minor, v.patch];
-      const first = components(selected).findIndex((value, index) => value !== components(automatic)[index]);
-      requireThat(first === -1 || components(selected)[first] > components(automatic)[first], 'override cannot lower conventional proposal');
-      return selected;
+      requireThat(!lower(selected, automatic), 'override cannot lower conventional proposal');
+      return atLeastHeld(selected);
     }};
   });
   rp.registerChangelogNotes('scarab-fragments', () => ({async buildNotes(_changes, options) {

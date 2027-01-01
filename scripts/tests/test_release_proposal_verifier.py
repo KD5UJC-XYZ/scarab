@@ -307,7 +307,10 @@ class PromotionTests(unittest.TestCase):
         kept, tip, main = main, first, tip
         with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):
             ask()
-        main = kept
+        main, dev = kept, main  # restored on dev, and not promoted yet
+        with self.assertRaisesRegex(ValueError, 'nothing is released.*given up'):
+            ask()
+        dev = later
         # urgent: a fix alone on the release branch releases nothing, a fix with a proposal made from it does
         GitHub.tags = {'/git/ref/tags/v0.2.0-alpha.0': self.alpha}
         self.assertIn('reserved for this proposal already', ask())

@@ -1516,7 +1516,8 @@ class ReleaseOfMainTests(unittest.TestCase):
                                                   encoding="utf-8")
             (Path(tmp) / "files.nul").write_bytes(b"".join(p.encode() + b"\0" for p in paths))
             argv = ["pr_policy.py", "--event", f"{tmp}/event.json", "--repository", "example/scarab",
-                    "--repository-id", "42", "--files-nul", f"{tmp}/files.nul", "--head-tree", f"{tmp}/absent"]
+                    "--repository-id", "42", "--mode", "transition", "--files-nul", f"{tmp}/files.nul",
+                    "--head-tree", f"{tmp}/absent"]
             if on_main is not None:
                 (Path(tmp) / "on-main.txt").write_text(on_main + "\n", encoding="utf-8")
                 argv += ["--on-main", f"{tmp}/on-main.txt"]

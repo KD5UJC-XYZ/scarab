@@ -113,6 +113,22 @@ test('a recheck repeats a proposal, and refuses a version below what its commits
   await assert.rejects(recheck(f.repo, f.save('chore: another forged receipt'), f.request.python), /version is not what/);
 });
 
+test('an urgent proposal is not below the one that a merge brought to its release branch', async t => {
+  const {recheck} = require('./recheck.cjs');
+  const f = fixture(t);
+  const first = await propose({...f.request, channel: 'alpha', ordinal: 0});
+  git(f.repo, 'checkout', '-q', '-B', 'release/alpha', f.base);
+  git(f.repo, 'merge', '-q', '--no-ff', '-m', 'Merge the promotion', first.scm.state.open.headSha);
+  f.put('changes/3-urgent.md', '### Fixed (node)\n\n- Urgent repair.\n');
+  f.put('docs/release-notes/0.2.0-alpha.1.md', notes('0.2.0-alpha.1'));
+  const request = {...f.request, source: f.save('fix: urgent repair'), channel: 'alpha', ordinal: 1};
+  const coordinator = await prepare(request, new HistoryScm(request));
+  await assert.rejects(() => coordinator.manifest.buildPullRequests(), /0\.1\.1-alpha\.1 is lower than 0\.2\.0-alpha\.0/);
+  const urgent = await propose({...request, nextVersion: '0.2.0-alpha.1', overrideReason: 'The release branch holds 0.2.0-alpha.0'});
+  assert.equal(urgent.receipt.version, '0.2.0-alpha.1');
+  assert.equal(await recheck(f.repo, urgent.scm.state.open.headSha, request.python), '0.2.0-alpha.1');
+});
+
 test('actual conventional-commit strategy enforces pre-1.0 policy and all four channel suffixes', async t => {
   for (const [message, version] of [['fix: repaired', '0.1.1'], ['feat: compatible feature', '0.2.0'], ['feat!: incompatible', '0.2.0']]) {
     for (const [channel, suffix] of [['alpha', '-alpha.0'], ['beta', '-beta.0'], ['preprod', '-rc.0'], ['prod', '']]) {

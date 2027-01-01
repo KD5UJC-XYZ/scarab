@@ -122,7 +122,7 @@ def released(repo, tip, main, dev):
     data, receipt = proposal_at(repo, tip)
     version = receipt["version"]
     stable = f".release/changelog/{version}.json"
-    for at in (tip, main):  # a restoration lands on dev and comes through main, so the branch may not have it yet
+    for at in (tip, main, dev):  # a restoration lands on dev, and may not have been promoted yet
         require(not exists(repo, at, stable) or json.loads(fragments.blob(repo, at, stable)).get("state") == "pending-publication",
                 f"the preparation of {version} was given up")
     promoted = {parent for line in fragments.git(repo, "log", "--first-parent", "--merges", "--format=%P", main).decode().splitlines()

@@ -85,9 +85,10 @@ is part of a release (`scripts/release_proposal.py`, `released`).
   later snapshot was promoted first, make a new proposal.
 - **Urgent:** a branch from the release branch itself, with the fix and then a proposal made from the fix
   (`run.cjs` of the [preparation](release-pr-preparation.md#local-preview) writes it), in one pull request. Nothing may have
-  been merged into the release branch meanwhile. The same fix goes into `dev` in another, with the very same changelog
-  fragment: a later proposal without that file is refused on this branch. `main` must hold the same workflow files as the
-  proposal, or the publication refuses it.
+  been merged into the release branch meanwhile. A fix alone can ask for a version below the one that the branch holds,
+  which is refused: select the next one (`next_version`, with its reason). The same fix goes into `dev` in another, with
+  the very same changelog fragment: a later proposal without that file is refused on this branch. `main` must hold the
+  same workflow files as the proposal, or the publication refuses it.
 
 An urgent release leaves its proposal on the release branch alone, where it conflicts with the next one from `dev`. Join
 the two first, and open the pull request from the result:
