@@ -47,14 +47,20 @@ def is_release(environment: Mapping[str, str]) -> bool:
 
 
 def release_base(root: Path) -> str | NoBase:
-    """What a release shares with `main`, if it brings commits of `main`: each was compared with its own base before, so a
-    release of nothing else changes nothing. An urgent fix brings none and is compared with the release branch."""
-    branch = git(root, "rev-parse", "--verify", "--quiet", "HEAD^1")
-    shared = [git(root, "merge-base", side, "refs/remotes/origin/main") for side in ("HEAD^1", "HEAD")]
-    if any(found.returncode != 0 for found in (branch, *shared)):
+    """A release whose head `main` holds has no change of its own, as each was compared with its base before. So its base is
+    that head, or, when the head is the join of docs/release-publication.md, the commit that was joined with the branch.
+    Anything else is an urgent fix, compared with the release branch."""
+    def commit(name: str) -> str | None:
+        found = git(root, "rev-parse", "--verify", "--quiet", name + "^{commit}")
+        return found.stdout.strip() if found.returncode == 0 else None
+    main, branch, head = commit("refs/remotes/origin/main"), commit("HEAD^1"), commit("HEAD^2")
+    if not main or not branch:
         return NoBase("origin/main or the release branch is not in this checkout: check out the whole history", missing=True)
-    before, now = (found.stdout.strip() for found in shared)
-    return branch.stdout.strip() if before == now else now
+    joined = commit("HEAD^2^1") if head and commit("HEAD^2^2") == branch else None
+    for brought in (head, joined):
+        if brought and git(root, "merge-base", "--is-ancestor", brought, main).returncode == 0:
+            return brought
+    return branch
 
 
 def base(root: Path, environment: Mapping[str, str]) -> str | NoBase:

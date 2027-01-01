@@ -89,10 +89,16 @@ class ChangeBaseTest(unittest.TestCase):
         ci = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "release/alpha",
               "GITHUB_REF_NAME": "7/merge"}
         self.at("main", later)
-        for head, base in ((later, later), (fix, release), (self.commit("join", later, release), later)):
+        for head, base in ((later, later), (fix, release), (self.commit("join", later, release), later),
+                           (self.commit("a fix that took main", fix, later), release)):
             self.commit("merge", release, head)
             self.assertEqual(change_base.base(self.root, ci), base)
         self.assertEqual(change_base.base(self.root, {**ci, "GITHUB_BASE_REF": "dev"}), release)
+        # main and the release branch each merged dev: the two have more than one newest common commit
+        proposal = self.commit("proposal", promoted)
+        self.at("main", self.commit("promotion", later, proposal))
+        self.commit("merge", self.commit("release of main", release, later), proposal)
+        self.assertEqual(change_base.base(self.root, ci), proposal)
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         self.assertTrue(change_base.base(self.root, ci).missing)
 
