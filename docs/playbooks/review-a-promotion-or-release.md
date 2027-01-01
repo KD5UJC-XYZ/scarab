@@ -48,7 +48,8 @@ commit is on `dev`; its author is the repository's bot account. The range is tha
   says so), or the release App for a publication run at a reserved tag ([review model](../design/releases.md#review-model));
   anyone else is a P1 finding;
 - its inputs. A waiting run does not show them yet, so the agent that dispatches it posts them as a comment where
-  the review goes, naming the run: the cut, tag, channel and control-plane commit, and for a preparation the preview
+  the review goes, naming the run; `release-request.yml` writes them in its own run's summary, with the link of the run it
+  started. They are the cut, tag, channel and control-plane commit, and for a preparation the preview
   run it repeats. Check them against what the run does show (its `head_sha`, its job names, the audit digest its
   preflight displays).
 

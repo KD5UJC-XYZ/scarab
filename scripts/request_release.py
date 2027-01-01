@@ -56,12 +56,14 @@ def request(github, policy: dict, released, branch: str, cut: str, dry_run: bool
         return (f"no release asked for: {tag} is reserved for this proposal already. If it was not published, "
                 "docs/release-publication.md says how to go on")
     trusted = github.get("/git/ref/heads/main")["object"]["sha"]
+    started = None
     if not dry_run:
-        github.request("POST", github.repo_path(f"/actions/workflows/{WORKFLOW}/dispatches"), payload={
-            "ref": "main", "inputs": {"operation": "reserve", "source": source, "tag": tag, "channel": channel,
-                                      "trusted-source": trusted}})
+        started = github.request("POST", github.repo_path(f"/actions/workflows/{WORKFLOW}/dispatches"), payload={
+            "ref": "main", "return_run_details": True, "inputs": {
+                "operation": "reserve", "source": source, "tag": tag, "channel": channel, "trusted-source": trusted}})
     return (f"{'would ask' if dry_run else 'asked'} for the release {tag}: source {source}, channel {channel}, "
-            f"control plane {trusted}; it waits for the owner's approval")
+            f"control plane {trusted}; it waits for the owner's approval"
+            + (f" in {started['html_url']}" if started and started.get("html_url") else ""))
 
 
 def main() -> None:

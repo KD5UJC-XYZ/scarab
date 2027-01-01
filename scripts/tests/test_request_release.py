@@ -31,6 +31,7 @@ class GitHub:
 
     def request(self, method, path, payload):
         self.sent.append((method, path, payload))
+        return {"html_url": "https://github.example/runs/7"} if payload.get("return_run_details") else None
 
 
 class RequestTest(unittest.TestCase):
@@ -49,7 +50,9 @@ class RequestTest(unittest.TestCase):
 
     def test_it_starts_the_reservation_on_main_with_the_inputs_the_workflow_takes(self):
         github = GitHub()
-        self.assertIn("asked for the release v0.3.0-alpha.1", self.ask(github))
+        said = self.ask(github)
+        self.assertIn("asked for the release v0.3.0-alpha.1", said)
+        self.assertIn("approval in https://github.example/runs/7", said)
         (method, path, payload), = github.sent
         self.assertEqual((method, path, payload["ref"]),
                          ("POST", "/actions/workflows/release-publication.yml/dispatches", "main"))

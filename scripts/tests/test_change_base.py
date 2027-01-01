@@ -81,6 +81,21 @@ class ChangeBaseTest(unittest.TestCase):
         self.git("reset", "-q", "--soft", self.first)
         self.assertTrue(change_base.base(self.root, ci | {"GITHUB_EVENT_NAME": "merge_group"}).missing)
 
+    def test_a_release_is_compared_with_what_main_holds(self):
+        promoted = self.commit("promoted")
+        release = self.commit("release", self.first, promoted)
+        later = self.commit("later", promoted)
+        fix = self.commit("urgent fix", release)
+        ci = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "release/alpha",
+              "GITHUB_REF_NAME": "7/merge"}
+        self.at("main", later)
+        for head, base in ((later, later), (fix, promoted)):
+            self.commit("merge", release, head)
+            self.assertEqual(change_base.base(self.root, ci), base)
+        self.assertEqual(change_base.base(self.root, {**ci, "GITHUB_BASE_REF": "dev"}), release)
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.assertTrue(change_base.base(self.root, ci).missing)
+
     def test_a_promotion_is_what_enters_main_after_the_cutover(self):
         on = {"SCARAB_PROMOTION_POLICY": "dev-only-main"}
         queue = "refs/heads/gh-readonly-queue/{}/pr-8-" + "a" * 40

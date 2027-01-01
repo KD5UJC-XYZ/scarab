@@ -41,13 +41,29 @@ def is_promotion(environment: Mapping[str, str]) -> bool:
         or environment.get("GITHUB_REF", "").startswith("refs/heads/gh-readonly-queue/main/"))
 
 
+def is_release(environment: Mapping[str, str]) -> bool:
+    """Whether this CI run is of a pull request into a `release/*` branch, or of such a branch."""
+    return (environment.get("GITHUB_BASE_REF") or environment.get("GITHUB_REF_NAME", "")).startswith("release/")
+
+
+def release_base(root: Path) -> str | NoBase:
+    """What a release shares with `main`. So one that brings only commits of `main` changes nothing, as each was compared
+    with its own base before, and an urgent fix is compared with the snapshot that its branch started from."""
+    head = "HEAD^2" if git(root, "rev-parse", "--verify", "--quiet", "HEAD^2").returncode == 0 else "HEAD"
+    found = git(root, "merge-base", head, "refs/remotes/origin/main")
+    return found.stdout.strip() if found.returncode == 0 else NoBase(
+        "origin/main is not in this checkout: check out the whole history", missing=True)
+
+
 def base(root: Path, environment: Mapping[str, str]) -> str | NoBase:
     """The commit a guard compares the change with. In CI, on a pull request and in the merge queue, it is the first
     parent of the commit checked out, which must be there. On a push it is where the branch stood before, which must be
-    there too: `origin/main` is the pushed commit already. A promotion has none."""
+    there too: `origin/main` is the pushed commit already. A promotion has none, and a release has `release_base`."""
     if environment.get("GITHUB_ACTIONS") == "true":
         if is_promotion(environment):
             return NoBase("a promotion: each change was compared with its base when it entered dev")
+        if is_release(environment):
+            return release_base(root)
         if environment.get("GITHUB_EVENT_NAME") in ("pull_request", "merge_group"):
             parent = git(root, "rev-parse", "--verify", "--quiet", "HEAD^1")
             return parent.stdout.strip() if parent.returncode == 0 else NoBase(
