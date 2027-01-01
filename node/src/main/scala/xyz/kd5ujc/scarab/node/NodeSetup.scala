@@ -389,7 +389,7 @@ object NodeSetup:
       // remains the approved deviation recorded in #474.
       chainStoreK <- ChainStoreK.from(byronGenesis.securityParam)
       byron = Option.unless(firstShelley.contains(BigInt(0)))(byronGenesis)
-      prefixed <- Genesis.withByronPrefix(shelleyBase, byron, firstShelley)
+      prefixed = Genesis.withByronPrefix(shelleyBase, byronGenesis, firstShelley)
       genesis = Genesis.withSystemStart(prefixed, Some(byronGenesis))
       // The network magic Byron addresses carry: the configuration says whether the network
       // requires one; without it, mainnet does not and the test networks do.
