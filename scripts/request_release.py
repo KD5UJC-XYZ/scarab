@@ -77,7 +77,7 @@ def main() -> None:
 
     def released(cut):
         import release_proposal
-        release_proposal.fetch_missing(root, cut)
+        release_proposal.fetch_branches(root)
         return release_proposal.released(root, cut, "refs/remotes/origin/main", "refs/remotes/origin/dev")
     said = request(github, load_json(root / POLICY), released, args.branch, args.cut, args.dry_run)
     print(said)

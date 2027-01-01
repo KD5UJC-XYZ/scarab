@@ -103,10 +103,9 @@ def require_successor(repo, receipt, held):
             + (", ".join(lost) or "its source is older"))
 
 
-def fetch_missing(repo, commit):
-    """Bring this clone's copies of GitHub's branches up to date when `commit` was merged after they were made."""
-    if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode != 0:
-        fragments.git(repo, "fetch", "--quiet", "origin")
+def fetch_branches(repo):
+    """Bring this clone's copies of GitHub's branches up to date: `released` judges by what `dev` and `main` hold now."""
+    fragments.git(repo, "fetch", "--quiet", "origin")
 
 
 def released(repo, tip, main, dev):

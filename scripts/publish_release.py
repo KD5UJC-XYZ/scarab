@@ -28,10 +28,10 @@ def execute(args):
         require(os.environ.get('GITHUB_REF') == 'refs/heads/main'
                 and os.environ.get('GITHUB_SHA') == args.trusted_source, 'reservation must run from trusted main')
         # Exact-cut notes and their reviewed planning baseline must be authenticated before tag creation.
-        from release_proposal import fetch_missing, load_proposal, released
+        from release_proposal import fetch_branches, load_proposal, released
         proposal = load_proposal(Path.cwd(), args.source)
         tip = github.get('/git/ref/heads/release/' + args.channel)['object']['sha']
-        fetch_missing(Path.cwd(), tip)
+        fetch_branches(Path.cwd())
         require(released(Path.cwd(), tip, args.trusted_source, 'refs/remotes/origin/dev')[0] == args.source, 'the release branch releases another commit')
         require(proposal['receipt']['version'] == args.tag[1:], 'proposal and requested authoritative tag differ')
         baseline = proposal['receipt']['authority']
@@ -41,6 +41,8 @@ def execute(args):
         else:
             require(baseline['kind'] == 'published-stable', 'unknown baseline authority')
             raise_if_missing_baseline(policy, baseline, args.tools)
+        from publication_job import release_verifier_dockerfile
+        release_verifier_dockerfile(args.source)  # one that the verification would refuse takes no version
         reserve_tag(github, args.tag, args.source, args.channel)
         github.request('POST', github.repo_path('/actions/workflows/release-publication.yml/dispatches'), payload={
             'ref': args.tag, 'inputs': {'operation': 'publish', 'source': args.source, 'tag': args.tag,

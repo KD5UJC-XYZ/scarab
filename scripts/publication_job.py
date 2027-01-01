@@ -24,6 +24,13 @@ def verifier_dockerfile(trusted, released):
     return JDK.sub(JDK.search(released).group(), trusted)
 
 
+def release_verifier_dockerfile(source):
+    """`verifier_dockerfile` of this checkout, which is trusted main's, and the released commit."""
+    path = 'docker/jdk.Dockerfile'
+    released = subprocess.run(['git', 'show', source + ':' + path], check=True, capture_output=True, text=True).stdout
+    return verifier_dockerfile(Path(path).read_text(), released)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=['preflight', 'reserve', 'stage', 'publish', 'finalize', 'prepare', 'verify-staged', 'verify-public', 'select-candidate', 'approved-audit', 'authorize',
@@ -34,10 +41,7 @@ def main():
               '--channel', os.environ['RELEASE_CHANNEL']]
     candidate = temporary / 'candidate'
     if args.operation == 'verifier-dockerfile':
-        path = 'docker/jdk.Dockerfile'
-        released = subprocess.run(['git', 'show', os.environ['RELEASE_SOURCE'] + ':' + path], check=True, capture_output=True,
-                                  text=True).stdout
-        (temporary / 'jdk.Dockerfile').write_text(verifier_dockerfile(Path(path).read_text(), released))
+        (temporary / 'jdk.Dockerfile').write_text(release_verifier_dockerfile(os.environ['RELEASE_SOURCE']))
         return
     if args.operation == 'authorize':
         import publication_authority

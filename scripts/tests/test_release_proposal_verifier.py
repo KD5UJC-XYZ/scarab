@@ -221,7 +221,7 @@ class PromotionTests(unittest.TestCase):
             clone = Path(scratch) / 'clone'
             subprocess.run(['git', 'clone', '-q', str(self.repo), str(clone)], check=True)
             merged = fx.commit({'docs/later.md': 'later\n'})
-            verifier.fetch_missing(clone, merged)
+            verifier.fetch_branches(clone)
             self.assertEqual(fragments.git(clone, 'rev-parse', 'refs/remotes/origin/dev').decode().strip(), merged)
 
     def test_a_proposal_behind_a_change_and_its_revert_is_refused(self):
