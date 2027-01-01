@@ -32,7 +32,7 @@ typedef struct {
   F(int, final_verify, const void *, const void *)
   ALL
 #undef F
-  uint8_t *p1, *p2, *ml, *o; /* MAXN points of each group, POOL Miller results, room for any output */
+  uint8_t *p1, *p2, *ml, *same, *o; /* MAXN points of each group, POOL Miller results of two kinds, room for any output */
   uint8_t c1[POOL][48], c2[POOL][96];
 } Lib;
 
@@ -66,10 +66,15 @@ static void load(Lib *l, const char *path) {
   l->p2 = aligned_alloc(64, block(MAXN * s[1]));
   l->ml = aligned_alloc(64, block(POOL * s[2]));
   l->o = aligned_alloc(64, 8192);
-  for (int i = 0; i < MAXN; i++) { /* distinct points: a hash, then multiples by running sums */
+  for (int i = 0; i < MAXN; i++) { /* distinct points: sums of hashes, then running sums */
     uint8_t m[2] = {i >> 8, i};
     if (i < POOL) {
-      if (l->g1_hash(l->p1 + i * l->s1, m, 2, dst, 19) || l->g2_hash(l->p2 + i * l->s2, m, 2, dst, 19)) die("hash", path);
+      /* a sum of two hashes: some libraries hash to a point with Z = 1, for which much is cheaper */
+      uint8_t *x = l->o, *y = l->o + 2048;
+      if (l->g1_hash(x, m, 2, dst, 19) || l->g1_hash(y, m, 1, dst, 19)) die("hash", path);
+      l->g1_add(l->p1 + i * l->s1, x, y);
+      if (l->g2_hash(x, m, 2, dst, 19) || l->g2_hash(y, m, 1, dst, 19)) die("hash", path);
+      l->g2_add(l->p2 + i * l->s2, x, y);
       l->g1_compress(l->c1[i], l->p1 + i * l->s1);
       l->g2_compress(l->c2[i], l->p2 + i * l->s2);
     } else {
@@ -77,7 +82,15 @@ static void load(Lib *l, const char *path) {
       l->g2_add(l->p2 + i * l->s2, l->p2 + (i - 1) * l->s2, l->p2 + (i - POOL) * l->s2);
     }
   }
-  for (int i = 0; i < POOL; i++) l->miller(l->ml + i * l->sm, l->p1 + i * l->s1, l->p2 + i * l->s2);
+  /* ml[i] = (k P, Q) and same[i] = (P, k Q): one pairing, two Miller results, as a script's check has them */
+  l->same = aligned_alloc(64, block(POOL * s[2]));
+  for (int i = 0; i < POOL; i++) {
+    const uint8_t *p = l->p1 + i * l->s1, *q = l->p2 + i * l->s2;
+    l->g1_mul(l->o, p, ks + 32 * i);
+    l->miller(l->ml + i * l->sm, l->o, q);
+    l->g2_mul(l->o, q, ks + 32 * i);
+    l->miller(l->same + i * l->sm, p, l->o);
+  }
 }
 
 #define OPS                                                                                                  \
@@ -91,7 +104,7 @@ static void load(Lib *l, const char *path) {
   O(g2_mul, l->g2_mul(l->o, A2, ks + 32 * i)) O(g2_hash, l->g2_hash(l->o, msg, 32, dst, 19))                 \
   O(g2_msm_10, l->g2_msm(l->o, l->p2, ks, 10)) O(g2_msm_100, l->g2_msm(l->o, l->p2, ks, 100))                \
   O(g2_msm_280, l->g2_msm(l->o, l->p2, ks, 280))                                                             \
-  O(miller, l->miller(l->o, A1, A2)) O(ml_mul, l->ml_mul(l->o, AM, BM)) O(final_verify, l->final_verify(AM, AM))
+  O(miller, l->miller(l->o, A1, A2)) O(ml_mul, l->ml_mul(l->o, AM, BM)) O(final_verify, l->final_verify(AM, l->same + i * l->sm) == 1 ? 0 : SB_FAULT)
 #define A1 (l->p1 + i * l->s1)
 #define B1 (l->p1 + ((i + 5) % POOL) * l->s1)
 #define A2 (l->p2 + i * l->s2)
