@@ -751,13 +751,16 @@ class ReferenceRunTest(unittest.TestCase):
         self.assertEqual((self.launched, [d.name for d in (self.root / "work").iterdir()]), ([], ["segment"]))
 
     def chunks(self, name, *contents, magic="1"):
-        """A database `name` of the chunks `contents`: the bytes of each one's three files, the hashes in the index."""
+        """A database `name` of the chunks `contents`: the bytes of each one's three files, the hashes in the index.
+        Each file is replaced in one step: a segment of the run may be copying it, and must not find it empty."""
         immutable = self.root / name / "immutable"
         immutable.mkdir(parents=True, exist_ok=True)
         (self.root / name / "protocolMagicId").write_text(magic)
         for n, content in enumerate(contents):
             for ext in reference.EXTENSIONS:
-                (immutable / f"{n:05d}.{ext}").write_bytes(ext.encode() + content)
+                with tempfile.NamedTemporaryFile(dir=self.root, delete=False) as file:
+                    file.write(ext.encode() + content)
+                pathlib.Path(file.name).replace(immutable / f"{n:05d}.{ext}")
         return immutable
 
     @staticmethod
