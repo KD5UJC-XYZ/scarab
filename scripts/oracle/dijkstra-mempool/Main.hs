@@ -177,7 +177,7 @@ globalsOf known sg = mkShelleyGlobals sg (hoistEpochInfo (runExcept . withExcept
 
 -- | What one entry must answer, so that a case cannot be recorded for another reason than its own: a refusal names a
 -- constructor its failures must show.
-data Expect = Accepts | Refuses String | Malformed
+data Expect = Accepts | Refuses String | RefusesWith String String | Malformed
 
 -- | Whose ledger this is: in a few cases the two answer differently.
 data Build = Leios | Release12
@@ -591,13 +591,15 @@ plutuses build pp network =
        , unflagged "sub-plutus-fails-as-said" (subbed (Fails PlutusV4)) mismatch Accepts
        , both "sub-plutus-v3" (subbed (Runs PlutusV3)) (Refuses "UnsupportedScriptInSubTx")
        , both "mint-plutus" (minting v4) Accepts
-       , both "mint-plutus-fails-in-a-builtin" (minting (Divides PlutusV4)) (Refuses "Caused by: divideInteger")
+       , both "mint-plutus-fails-in-a-builtin" (minting (Divides PlutusV4)) (RefusesWith evaluationFailed "Caused by: divideInteger")
        ]
   where
     v3 = Runs PlutusV3
     v4 = Runs PlutusV4
     v4Fails = Fails PlutusV4
     mismatch = Refuses "ValidationTagMismatch"
+    -- a builtin given a value of another type has the same cause under another sentence
+    evaluationFailed = "either from a built-in function or from an explicit use of 'error'."
     unprovided g = g {provided = []}
     out value = mkBasicTxOut (keyAddress network bob) (inject (Coin value))
     hashed = ScriptHashObj . hashScript . scriptOf
@@ -874,6 +876,7 @@ checked :: Expect -> Answer -> Either String Value
 checked expected found = case (expected, found) of
   (Accepts, Accepted st) -> Right (object ["accepted" .= hex st])
   (Refuses part, Refused fs shown) | part `isInfixOf` shown -> Right (object ["refused" .= map hex fs, "shown" .= shown])
+  (RefusesWith part also, answer@(Refused _ shown)) | part `isInfixOf` shown -> checked (Refuses also) answer
   (Malformed, Unread e) -> Right (object ["malformed" .= e])
   (_, other) -> Left (take 1500 (describe other))
   where

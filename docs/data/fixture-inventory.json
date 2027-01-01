@@ -855,7 +855,7 @@
     "fixtures/reference/dijkstra-genesis/cases.jsonl": "90a8e6107bd13b29bd82aa5b3cc436cbd06c2641c6fafc454cbc78fe43198569",
     "fixtures/reference/dijkstra-genesis/provenance.json": "15a9360daeb832d92883965a42171bd82c285f9cc47f1a36cf9151834bf1d47b",
     "fixtures/reference/dijkstra-mempool/leios.jsonl.gz": "2b10c91c74cb162b7e9929cd224b1e1198141b77ba0be407a2df5a114d03ec13",
-    "fixtures/reference/dijkstra-mempool/provenance.json": "19222f8d2c5e556580b94618f226a075a8d0cf373cdc66064f609d0385139fdd",
+    "fixtures/reference/dijkstra-mempool/provenance.json": "f4c1ed09def0cbaf36cfa569032beb94c01cfdfcc05678d711115d69885e23c9",
     "fixtures/reference/dijkstra-mempool/release-12.0.jsonl.gz": "19d9facc28999be5a85289867ba09e9a3950d59c9b151ee76ac1d3dfa1931cf2",
     "fixtures/reference/dijkstra-pparams/cases.jsonl": "2b9054d7555276812b41e839d6b321ce8bbc21b0e2918ebfc05e2e0e1dfc9d83",
     "fixtures/reference/dijkstra-pparams/provenance.json": "b858708cf343609afe580230ddc1b6dbf783d3e2343910691b9b1e5c25f1fea1",

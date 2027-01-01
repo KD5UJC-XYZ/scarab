@@ -57,10 +57,10 @@ class DijkstraEngineReferenceSuite extends FunSuite:
   /** The term that the ledger's text has as the cause of a failure, `error` or a builtin. */
   private val causedBy = raw"(?m)^Caused by: (\w+)$$".r
 
-  /** A builtin that failed on arguments of its types, in the node's own text. One of the wrong type
-    * is another error there, as in the ledger's text, and no case has it.
+  /** The division by zero of the one case that fails in a builtin, in the node's own text. The
+    * ledger's text has the builtin and not its error, so any other error here is a difference.
     */
-  private val ofBuiltin = raw"CekError Builtin (\w+) \w+(?:; trace: .*)?".r
+  private val dividedByZero = raw"CekError Builtin DivideInteger DivisionByZero(?:; trace: .*)?".r
 
   /** The ledger's sentence for `error` and for a failed builtin, which the term after it tells
     * apart (`CekEvaluationFailure`, `Cek/Internal.hs:689-690`, plutus 1.73.0.0, 88917934).
@@ -72,7 +72,7 @@ class DijkstraEngineReferenceSuite extends FunSuite:
   private def causeOf(shown: String): String = shown match
     case "CekError ErrorTerm"        => "(error)"
     case "execution budget exceeded" => "(budget)"
-    case ofBuiltin(function)         => s"(${function.toLowerCase})"
+    case dividedByZero()             => "(divideinteger)"
     case ledgers =>
       causedBy.findFirstMatchIn(ledgers).map(_.group(1).toLowerCase) match
         case Some(term) if ledgers.contains(evaluationFailed)           => s"($term)"
