@@ -25,5 +25,68 @@
   "object ledger.byron.UpdatePayload": null,
   "val ledger.byron.UpdatePayload.empty": null
  },
+ "entries": {
+  "def ledger.byron.ByronUpdate.registerVote": {
+   "class": "Mirror",
+   "digest": "d0eae78a5bd9b938",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "note": "the vote and its confirmation, over the whole update state",
+   "structure": "differs",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Validation/Voting.hs",
+     "lines": [
+      127,
+      170
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "registerVoteWithConfirmation"
+    }
+   ]
+  },
+  "def ledger.byron.UpdatePayload.proposal": {
+   "class": "Mirror",
+   "digest": "bb9da4364a46ea5b",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Proposal.hs",
+     "lines": [
+      157,
+      173
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "AProposal"
+    }
+   ]
+  },
+  "def ledger.byron.UpdatePayload.vote": {
+   "class": "Mirror",
+   "digest": "73476c8ae4b8b849",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Vote.hs",
+     "lines": [
+      199,
+      209
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "AVote"
+    }
+   ]
+  }
+ },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronUpdate.scala"
 }

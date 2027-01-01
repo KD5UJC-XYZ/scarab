@@ -2403,6 +2403,25 @@
         "scripts/oracle/byron-block-payment/Main.hs"
       ],
       "candidateRequired": false
+    },
+    {
+      "id": "byron-mempool-payload",
+      "classification": "native-parity",
+      "status": "covered",
+      "scope": "94 payloads submitted to the released Byron ledger, of the four kinds, on states of one small genesis, and 134 with one CBOR head longer than canonical; and the 47 encodings of byron-block-payment as a block has them.",
+      "assertion": "The engine gives the reference's canonical bytes, id and verdict, the constructor of its error for a refusal, and the outputs, delegation and update state after an accepted payload; a payload with a longer head is read where the reference reads it, to the same canonical bytes. A block's payment leaves the reference's outputs in every encoding it reads.",
+      "rationale": "No public capture has a submission to a Byron node, so the released applyMempoolPayload is the comparison. The harness repeats the few lines of decodeByronGenTx that encode a payload again. The fields inside an error are not compared.",
+      "owner": "Scarab maintainers",
+      "tracking": "https://github.com/KD5UJC-XYZ/scarab/issues/1974",
+      "resolution": "ByronEngineReferenceSuite replays every line.",
+      "evidence": [
+        "ledger-engine/src/test/scala/xyz/kd5ujc/scarab/ledger/engine/ByronEngineReferenceSuite.scala",
+        "ledger-engine/src/test/scala/xyz/kd5ujc/scarab/ledger/engine/ByronVectors.scala",
+        "fixtures/reference/byron-mempool-payload/cases.jsonl",
+        "fixtures/reference/byron-block-payment/cases.jsonl",
+        "scripts/oracle/byron-mempool-payload/Main.hs"
+      ],
+      "candidateRequired": false
     }
   ]
 }

@@ -1,5 +1,25 @@
 {
  "entries": {
+  "def ledger.byron.ByronCanonical.certificate": {
+   "class": "Mirror",
+   "digest": "de32975ee17529c4",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Delegation/Certificate.hs",
+     "lines": [
+      195,
+      201
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Certificate"
+    }
+   ]
+  },
   "def ledger.byron.ByronCanonical.output": {
    "class": "Mirror",
    "digest": "856ac4a4016145c3",
@@ -9,6 +29,16 @@
    "structure": "same",
    "upstream": [
     {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/Compact.hs",
+     "lines": [
+      264,
+      266
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "toCompactTxOut"
+    },
+    {
      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/Compact.hs",
      "lines": [
       56,
@@ -17,6 +47,86 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "toCompactAddress"
+    }
+   ]
+  },
+  "def ledger.byron.ByronCanonical.payment": {
+   "class": "Mirror",
+   "digest": "bc16e392d0a45dff",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/TxAux.hs",
+     "lines": [
+      99,
+      100
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TxAux"
+    },
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/TxWitness.hs",
+     "lines": [
+      107,
+      116
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TxInWitness"
+    }
+   ]
+  },
+  "def ledger.byron.ByronCanonical.proposal": {
+   "class": "Mirror",
+   "digest": "2c19d6949e88ec89",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Proposal.hs",
+     "lines": [
+      138,
+      147
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Proposal"
+    },
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/ProtocolParametersUpdate.hs",
+     "lines": [
+      117,
+      133
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "ProtocolParametersUpdate"
+    },
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/InstallerHash.hs",
+     "lines": [
+      48,
+      56
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "InstallerHash"
+    },
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/TxSizeLinear.hs",
+     "lines": [
+      63,
+      68
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "TxSizeLinear"
     }
    ]
   },
@@ -57,6 +167,26 @@
      "repository": "IntersectMBO/cardano-ledger",
      "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
      "symbol": "TxOut"
+    }
+   ]
+  },
+  "def ledger.byron.ByronCanonical.vote": {
+   "class": "Mirror",
+   "digest": "01a12fe128e07692",
+   "evidence": [
+    "ByronEngineReferenceSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Vote.hs",
+     "lines": [
+      181,
+      191
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "Vote"
     }
    ]
   }

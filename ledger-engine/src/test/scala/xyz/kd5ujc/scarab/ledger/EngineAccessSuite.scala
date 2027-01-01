@@ -30,3 +30,15 @@ class EngineAccessSuite extends FunSuite:
     assert(!typeChecks("(p: Nothing) => new engine.Session(p)"))
     assert(!typeChecks("(p: Nothing) => engine.Session(p)"))
   }
+
+  test("Byron's context and session are made by their checks alone") {
+    assert(typeChecks("(c: byron.ByronLedger.Config) => engine.ByronContext.of(c)"))
+    assert(!typeChecks("(c: byron.ByronLedger.Config) => new engine.ByronContext(c)"))
+    assert(typeChecks("""(s: engine.ByronSession) =>
+      engine.ByronSession.at(s.state, s.slot, s.context)"""))
+    assert(!typeChecks("""(s: engine.ByronSession) =>
+      new engine.ByronSession(s.state, s.slot, s.context)"""))
+    assert(!typeChecks("""(s: engine.ByronSession) =>
+      engine.ByronSession(s.state, s.slot, s.context)"""))
+    assert(!typeChecks("(s: engine.ByronSession) => s.after(s.state)"))
+  }

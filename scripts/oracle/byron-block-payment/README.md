@@ -23,11 +23,12 @@ or key is needed.
 payments whose transaction is not in the canonical encoding. Each chunk
 must have the SHA-256 that Mithril's aggregator publishes for the file; a chunk that is missing, cut short or another one fails
 the run. It needs a network connection, `gcc`, `curl`, `jq`, `zstd` and GNU tar.
-Run on 2026-12-31:
+`WORK` is an empty directory for its files, about
+160 MB while it runs, which the caller removes. Run on 2026-12-31:
 
 | Command | Main blocks | Payments | Not canonical |
 |---|---|---|---|
-| `scan.sh release-mainnet 0 207` | 4,490,510 | 2,400,911 | 0 |
-| `scan.sh release-preprod 0 3` | 45 | 0 | 0 |
+| `scan.sh release-mainnet 0 207 WORK` | 4,490,510 | 2,400,911 | 0 |
+| `scan.sh release-preprod 0 3 WORK` | 45 | 0 | 0 |
 
 `scan -f` reads one `[transaction, witnesses]` instead. Of the fixture's 47 it finds only `canonical` canonical.

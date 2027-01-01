@@ -56,7 +56,7 @@ object LedgerEngine:
     * a library that does not load (`LinkageError`), as the native one of the curves, which is first
     * used in a judgment and which `NonFatal` does not take.
     */
-  private def caught[A](exhausted: StackOverflowError => NoVerdict)(
+  private[engine] def caught[A](exhausted: StackOverflowError => NoVerdict)(
       body: => A
   ): Either[NoVerdict, A] =
     Either

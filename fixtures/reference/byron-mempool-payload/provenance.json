@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "measuredAt": "2026-12-31",
+  "scope": "What the released applyMempoolPayload answers on 94 submitted payloads of the four kinds, each encoded again first as decodeByronGenTx does, and the canonical bytes of 134 payloads with one CBOR head written longer; no block, header, node or pool is run, and canonicalise is repeated from ouroboros-consensus in the harness",
+  "ledgerSourceCommit": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+  "consensusSourceCommit": "82ecba329d7d054340bf707d44fe6e9ac27cec40",
+  "compiler": "GHC 9.10.3",
+  "packages": {
+    "cardano-ledger-byron": "1.3.0.0",
+    "cardano-crypto-wrapper": "1.7.0.0",
+    "cardano-ledger-binary": "1.9.1.0",
+    "containers": "0.7",
+    "text": "2.1.3",
+    "aeson": "2.2.5.0",
+    "base16-bytestring": "1.0.2.0"
+  },
+  "sourceFiles": {
+    "mempoolPayload": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/MempoolPayload.hs",
+      "sourceSha256": "379389fe65fab29365769f2e318ab6a24139768250a6e45c565f0b49ff048dea",
+      "matchesPin": true,
+      "note": "the grammar and the encoding of a payload (62-93)"
+    },
+    "mempool": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Byron/API/Mempool.hs",
+      "sourceSha256": "8cd5230073ca87877de6ec0aa64405268111d12746705a1304b4b2be50572849",
+      "matchesPin": true,
+      "note": "applyMempoolPayload and the rule each kind runs (76-97, 184-250)"
+    },
+    "txAux": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/TxAux.hs",
+      "sourceSha256": "be5062c1cd3f659fae84658f47b8cd55f9da9c811b1233e20935352d2f946043",
+      "matchesPin": true,
+      "note": "EncCBOR ATxAux (99-100)"
+    },
+    "txWitness": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/UTxO/TxWitness.hs",
+      "sourceSha256": "b9cbf582a15f1eb0f7d41803cbeb4445508deca50dcf82a77ab03450e7581bb6",
+      "matchesPin": true,
+      "note": "EncCBOR TxInWitness (107-116)"
+    },
+    "certificate": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Delegation/Certificate.hs",
+      "sourceSha256": "9c22e8925ff18aff411916865cc730e78d1fabba2a7befee8dae80d5c8088c0c",
+      "matchesPin": true,
+      "note": "EncCBOR Certificate (195-201)"
+    },
+    "delegation": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Delegation/Validation/Interface.hs",
+      "sourceSha256": "1fbdc05cdcea53d3e89d872f51f75b1d9f30b4414e24bd63a54628f91d3e701c",
+      "matchesPin": true,
+      "note": "updateDelegation and the tick after it"
+    },
+    "vote": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Vote.hs",
+      "sourceSha256": "a8549796791cb8a019612c6a9ec7f4efc5f0441d686ce6784c40343ce8cf2407",
+      "matchesPin": true,
+      "note": "EncCBOR Vote (181-191), whose decision is always true"
+    },
+    "proposal": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Proposal.hs",
+      "sourceSha256": "1112fb0c346c08efac8bee74dbe58a8851390a12e2fdd441e0b435dec213eca2",
+      "matchesPin": true,
+      "note": "EncCBOR Proposal (138-147)"
+    },
+    "installerHash": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/InstallerHash.hs",
+      "sourceSha256": "1f3aa4cdf78d1b22c76d0dc1bb418b0a8a5a51c93ecd7963a04e00ed32cd441f",
+      "matchesPin": true,
+      "note": "EncCBOR InstallerHash (48-56): three of four hashes are not kept"
+    },
+    "parametersUpdate": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/ProtocolParametersUpdate.hs",
+      "sourceSha256": "ee028bb4f81d09b5a34eeb9145dbbc699ca23515ba1dcdb272a1910313e29cc1",
+      "matchesPin": true,
+      "note": "EncCBOR ProtocolParametersUpdate (117-133)"
+    },
+    "txSizeLinear": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Common/TxSizeLinear.hs",
+      "sourceSha256": "7a7eb317f832ec3575d90c8ef690f430cc27c92e101a5fa04d66391c013edd7c",
+      "matchesPin": true,
+      "note": "the coefficients as Nano, the summand rounded (63-74)"
+    },
+    "registration": {
+      "file": "eras/byron/ledger/impl/src/Cardano/Chain/Update/Validation/Registration.hs",
+      "sourceSha256": "71684878cb304ef7ef292c82a64fd1ed8871d2b111f4a63338d7851f886dda88",
+      "matchesPin": true,
+      "note": "scriptVersionDiff (542) and svCanFollow (591-597), which wrap"
+    }
+  },
+  "harness": {
+    "main": "scripts/oracle/byron-mempool-payload/Main.hs",
+    "mainSha256": "61627b877ae2ba388dc5d26b16201a96d25699a6a179cc3a66538ea1c88a637b"
+  },
+  "cases": {
+    "file": "cases.jsonl",
+    "sha256": "0c3ace55efe423427d26792c6f6cb54f6cef88d7a51f6ce330b1e71d710d47b7",
+    "count": 230,
+    "note": "line 1 the genesis, line 2 a state made by hand, then 94 cases and 134 payloads with a longer head"
+  }
+}

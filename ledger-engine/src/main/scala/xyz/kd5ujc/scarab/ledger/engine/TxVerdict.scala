@@ -3,7 +3,14 @@ package xyz.kd5ujc.scarab.ledger.engine
 
 import cats.data.NonEmptyChain
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, WordedError}
-import xyz.kd5ujc.scarab.ledger.{MempoolProblem, TransactionDecodeProblem, TxDefect}
+import xyz.kd5ujc.scarab.ledger.{
+  LedgerDecodeError,
+  MempoolProblem,
+  ProviderDefect,
+  TransactionDecodeProblem,
+  TxDefect
+}
+import xyz.kd5ujc.scarab.ledger.byron.ByronError
 import xyz.kd5ujc.scarab.ledger.era.{AlonzoContextError, EraTxError, IsPhase2Valid}
 import xyz.kd5ujc.scarab.ledger.era.rules.{
   ConwayLedgerPredFailure,
@@ -113,3 +120,12 @@ enum RuleDefect:
 
   /** The rules recorded, as MEMPOOL's failure, a problem the reference's rule does not have. */
   case Mempool(problem: MempoolProblem)
+
+  /** A Byron payload is of the reference's grammar, and this build has no value for it. */
+  case ByronReading(cause: LedgerDecodeError)
+
+  /** A Byron rule reported what the reference's rule for the payload does not. */
+  case InByron(cause: ByronError)
+
+  /** The verifier of Byron's signatures failed. */
+  case ByronProvider(cause: ProviderDefect)

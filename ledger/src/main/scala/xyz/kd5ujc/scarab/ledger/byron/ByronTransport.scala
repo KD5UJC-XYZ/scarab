@@ -78,6 +78,12 @@ object ByronTransport:
         case _ => Left(LedgerDecodeError.UnknownTag(DecodeField.ByronMempoolPayload, constructor))
     yield ()
 
+  /** A payment of a block's body alone, `[transaction, witnesses]` (`ATxAux`,
+    * `UTxO/TxAux.hs:108-115`, cardano-ledger f649f975), read as [[check]] reads it.
+    */
+  private[byron] def payment(raw: Bytes): Result[Unit] =
+    CborRead.decode(raw, ByronCbor.BodyLimits).flatMap(transaction)
+
   /** A `VerificationKey`, read by its `DecCBOR` instance wherever a body or a submitted payload
     * holds one (`decCBORXPub`,
     * `eras/byron/crypto/src/Cardano/Crypto/Signing/VerificationKey.hs:96-97`, cardano-ledger

@@ -3,5 +3,13 @@
   "def ledger.byron.ByronInteger.decode": null,
   "object ledger.byron.ByronInteger": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.byron.ByronInteger.encode"
+   ],
+   "reason": "the CBOR writer of an integer, a bignum outside 64 bits; the reference's is the cborg library's `encodeInteger`"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronInteger.scala"
 }

@@ -37,7 +37,7 @@ object ByronSig:
       verifier: Verifier = Standard
   ): Either[ProviderDefect, Boolean] =
     if extendedKey.size >= 32 && signature.size == 64 then
-      ProviderDefect.witness(verifier(extendedKey.take(32), signature, message))
+      answered(verifier(extendedKey.take(32), signature, message))
     else Right(false)
 
   /** A redeem signature: plain Ed25519 under a 32-byte key. */
@@ -47,9 +47,17 @@ object ByronSig:
       message: Bytes,
       verifier: Verifier = Standard
   ): Either[ProviderDefect, Boolean] =
-    if key.size == 32 && signature.size == 64 then
-      ProviderDefect.witness(verifier(key, signature, message))
+    if key.size == 32 && signature.size == 64 then answered(verifier(key, signature, message))
     else Right(false)
+
+  /** The verifier's answer on a key and a signature whose lengths were checked: that they are
+    * malformed is then its own failure, and no refusal of them.
+    */
+  private def answered(
+      result: Either[WitnessInputError | VerificationError, VerificationResult]
+  ): Either[ProviderDefect, Boolean] = result match
+    case Left(input: WitnessInputError) => Left(ProviderDefect.Ed25519(input))
+    case answer                         => ProviderDefect.witness(answer)
 
   /** The signing tag of a message kind followed by the CBOR protocol magic (`signTag`). */
   def tag(kind: Int, magic: Bytes): Bytes = ByronCbor.of(kind) ++ magic
@@ -173,7 +181,7 @@ object DelegationRules:
       cert: ByronCert
   ): Either[DelegationError | ProviderDefect, DelegationState] =
     val delegator = cert.issuerHash
-    val activation = env.currentSlot + 2 * env.k
+    val activation = ByronWords.addSlotCount(ByronWords.slotSecurityParam(env.k), env.currentSlot)
     for
       _ <- Either.cond(
         env.allowedDelegators.contains(delegator),
@@ -218,7 +226,7 @@ object DelegationRules:
   def tick(st: DelegationState, epoch: BigInt, slot: BigInt): DelegationState =
     val active = activate(st, slot)
     active.copy(
-      scheduled = active.scheduled.filter(_.slot >= slot + 1),
+      scheduled = active.scheduled.filter(_.slot >= ByronWords.nextSlot(slot)),
       keyEpochDelegations = active.keyEpochDelegations.filter(_._1 >= epoch)
     )
 

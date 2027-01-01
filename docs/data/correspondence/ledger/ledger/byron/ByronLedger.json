@@ -61,6 +61,26 @@
      "symbol": "updateUTxOTxWitness"
     }
    ]
+  },
+  "val ledger.byron.ByronLedger.Config#genesisKeys": {
+   "class": "Mirror",
+   "digest": "ebe70c8197a84437",
+   "evidence": [
+    "ByronEngineRecordedSuite"
+   ],
+   "structure": "same",
+   "upstream": [
+    {
+     "file": "eras/byron/ledger/impl/src/Cardano/Chain/Genesis/Config.hs",
+     "lines": [
+      115,
+      116
+     ],
+     "repository": "IntersectMBO/cardano-ledger",
+     "revision": "f649f9751074d2ab3de033fc3912f29c9862c1f5",
+     "symbol": "configGenesisKeyHashes"
+    }
+   ]
   }
  },
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronLedger.scala"

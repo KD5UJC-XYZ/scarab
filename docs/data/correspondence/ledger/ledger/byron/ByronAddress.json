@@ -115,9 +115,11 @@
  "glue": [
   {
    "definitions": [
-    "def ledger.byron.ByronCbor.arrayHead"
+    "def ledger.byron.ByronCbor.arrayHead",
+    "def ledger.byron.ByronCbor.head",
+    "def ledger.byron.ByronCbor.text"
    ],
-   "reason": "the CBOR head writer's case for a list, as the baselined ones beside it; the reference's is the cborg library's"
+   "reason": "the CBOR head writer and its cases for a list and a text, as the baselined ones beside them; the reference's is the cborg library's"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/byron/ByronAddress.scala"
