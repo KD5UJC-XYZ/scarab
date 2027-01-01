@@ -34,7 +34,8 @@ def passed():
 class Api:
     def __init__(self, runs=None, jobs=None, base=SHA, page=100, total=None):
         self.runs, self.base, self.page, self.total = [run()] if runs is None else runs, base, page, total
-        self.jobs = jobs if isinstance(jobs, dict) else {1: passed() if jobs is None else jobs}
+        jobs = jobs if isinstance(jobs, dict) else {1: passed() if jobs is None else jobs}
+        self.jobs = {number: [{"id": at, **job} for at, job in enumerate(held)] for number, held in jobs.items()}
 
     def __call__(self, path):
         if "/compare/" in path:
@@ -108,10 +109,16 @@ class PromotionEvidenceTest(unittest.TestCase):
     def test_a_missing_test_or_one_with_only_its_first_job(self):
         for keep in (lambda name: not name.startswith("fuzz"), lambda name: name != "fuzz / run",
                      lambda name: name != "e2e / run"):
-            self.refused("held other tests", jobs=[j for j in passed() if keep(j["name"])])
+            self.refused("lacked tests", jobs=[j for j in passed() if keep(j["name"])])
 
     def test_jobs_that_were_not_all_read(self):
         self.refused("not all read", total=99)
+        jobs = passed()
+        self.refused("not all read", jobs=[{"id": 1, **jobs[0]}, {"id": 1, **jobs[0]}, *jobs[2:]])
+
+    def test_a_test_that_main_does_not_know_yet_must_pass_and_refuses_nothing(self):
+        self.assertEqual(self.check(jobs=passed() + [job("soak / run")]), 1)
+        self.refused("did not all pass", jobs=passed() + [job("soak / run", "failure")])
 
     def test_the_names_are_those_of_the_workflows(self):
         workflow = check_ci_parity.read_yaml((WORKFLOWS / evidence.WORKFLOW).read_text(encoding="utf-8"))

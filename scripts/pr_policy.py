@@ -842,7 +842,7 @@ CONTROL_PATHS = (
     "docker/cuddle.Dockerfile",
     "scripts/pr_policy.py", "scripts/head_tree.py", "scripts/check_preflight_waiver.py", "scripts/patch_series.py",
     "scripts/merge_group_policy.py", "scripts/promotion_rules.py", "scripts/codex_review.py",
-    "scripts/publication_common.py",
+    "scripts/publication_common.py", "scripts/open_promotion.py",
     "release/publication-policy.json",
     "AGENTS.md", "CLAUDE.md",
 )

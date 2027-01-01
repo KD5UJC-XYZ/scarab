@@ -8,7 +8,7 @@
 A promotion comes from `promote/<commit>`, an unmoving snapshot of `dev` (`pr_policy.promotion`). Its evidence is the
 newest run of `.github/workflows/promotion-tests.yml` started by hand on that branch at that commit, as GitHub recorded
 the run: a run on another branch, by another event or of another commit does not count, and an older run that passed does
-not outweigh a newer one that did not. It counts at its first attempt only, whole: after "Re-run failed jobs" a run's
+not outweigh a newer one that did not, as long as GitHub still lists that one: who may write may delete a run. It counts at its first attempt only, whole: after "Re-run failed jobs" a run's
 conclusion speaks for some of its jobs, so a failure is repeated as a new run (`open_promotion.py --test-again`). Every
 job must have succeeded; only `MAY_SKIP` may be skipped, and each test of `TESTS` must have a job that ran, not counting
 those that only prepare it (`PREPARES`). The run executes the workflows of the snapshot itself: they are `dev`'s, reviewed
@@ -92,7 +92,8 @@ def check_jobs(jobs):
     ran = {job["name"].split(" / ", 1)[0] for job in jobs
            if job.get("conclusion") == "success" and SOURCE not in job["name"]
            and job["name"] not in PREPARES}
-    require(ran == TESTS, f"the promotion's run held other tests than {sorted(TESTS)}: {sorted(ran)}")
+    # a test that dev has and main does not know yet must have passed too, and is no reason to refuse
+    require(ran >= TESTS, f"the promotion's run lacked tests: {sorted(TESTS - ran)}")
 
 
 def check_on_dev(api, repository, commit):
@@ -118,13 +119,14 @@ def check_commit(api, repository, commit):
                       f"repos/{repository}/actions/runs/{run['id']}/attempts/1/jobs?per_page=100&page={page}")
         batch = answer.get("jobs") if isinstance(answer, dict) else None
         require(isinstance(batch, list) and all(isinstance(job, dict) and isinstance(job.get("name"), str)
-                                                for job in batch) and type(answer.get("total_count")) is int,
+                                                and type(job.get("id")) is int for job in batch) and type(answer.get("total_count")) is int,
                 "a page of the promotion's jobs was not read whole")
         jobs += batch
         if len(jobs) >= answer["total_count"] or not batch:
             break
         page += 1
-    require(len(jobs) == answer["total_count"], "the jobs of the promotion's tests were not all read")
+    require(len(jobs) == len({job["id"] for job in jobs}) == answer["total_count"],
+            "the jobs of the promotion's tests were not all read")
     check_jobs(jobs)
     require(run.get("conclusion") == "success", f"the promotion's test run {run['id']} ended {run.get('conclusion')}")
     return run["id"]

@@ -139,7 +139,8 @@ class GitHub:
                                                   "html_url": "nightly"}]})
         if "/jobs?" in path:
             jobs = self.jobs.get(int(path.split("/runs/")[1].split("/")[0]), passed())
-            return json.dumps({"total_count": len(jobs), "jobs": jobs})
+            return json.dumps({"total_count": len(jobs),
+                               "jobs": [{"id": at, **job} for at, job in enumerate(jobs)]})
         assert "/pulls?" in path, path
         return json.dumps(self.pulls)
 

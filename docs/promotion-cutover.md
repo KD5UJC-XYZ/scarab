@@ -76,6 +76,14 @@ does a workflow that the repository's Actions policy refuses to start. That poli
 `.github/workflows/pr-policy.yml` start on both of its events, `pull_request_target` and `merge_group`: by default GitHub
 refuses the first in a public repository.
 
+Bring `dev` to the tip of `main` before its ruleset is installed: its queue runs `scripts/merge_group_policy.py` and the
+workflows as `dev` holds them, so on an older `dev` the required checks never report, and the pull request that would
+bring them cannot merge.
+
+The rule on `main` asks for one approval by someone other than the pull request's author. It is the owner's as long as
+the bot account opens promotions and nobody else may write. Before anyone else gets write access, make the owner's
+approval a rule of its own (a code owner of every path, with `require_code_owner_review` on `main`).
+
 The release publisher reads the rulesets before it writes anything. GitHub may hide bypass actors from the App, so the
 owner's own reading of them is kept as a reviewed audit in the publication policy, made with `--snapshot` and
 `--repository` ([release publication](release-publication.md#authority-and-prerequisites)).

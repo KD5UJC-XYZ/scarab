@@ -1260,6 +1260,8 @@ class ControlTests(unittest.TestCase):
                      "scripts/promotion_evidence.py",
                      # what the publisher reads GitHub and the retained audit with
                      "scripts/publication_common.py",
+                     # the bot runs it, and it makes branches and opens promotions
+                     "scripts/open_promotion.py",
                      # the fuzz gate's oracle, named, not only imported by the JDK set-up
                      "scripts/sodium_oracle.py"]:
             with self.subTest(path=path):
