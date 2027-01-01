@@ -52,7 +52,12 @@ private[engine] object Reading:
         case BlsError.WrongLength(_, _, _) | BlsError.NotCompressed(_) |
             BlsError.MalformedPoint(_) | BlsError.NotInSubgroup(_) | BlsError.Infinity(_) =>
           None
-        case _ => Some(cause)
+        case BlsError.InvalidScalar | BlsError.KeyForgotten | BlsError.EmptyAggregate |
+            BlsError.AggregateIsInfinity(_) | BlsError.SignatureInvalid |
+            BlsError.ProofOfPossessionInvalid | BlsError.Backend(_) | BlsError.SeatOutOfRange(_) |
+            BlsError.CommitteeTooLarge(_) | BlsError.NoSigners | BlsError.SignerNotInCommittee(_) |
+            BlsError.SeatHasNoKey(_) | BlsError.MalformedCbor(_) =>
+          Some(cause)
     case _ => None
 
   private def limited(limit: Option[ReaderLimit])(

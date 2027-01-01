@@ -35,4 +35,7 @@ transaction's reference scripts and a state that holds those scripts.
 Leios, accepted by 12.0); the tag of `GuardScriptHashesNotSupported`; the bytes of a stored output that holds assets; and the text of a
 bound past the horizon, which names the package with the hash cabal gave it.
 
+**What the comparison leaves out:** `DijkstraEngineReferenceSuite` compares the encoded failures whole, but for that hash and for the text of a failed
+PlutusV4 script, of which it compares the cause ([#796](https://github.com/KD5UJC-XYZ/scarab/issues/796)).
+
 **Not covered:** an endorser block's transactions, Leios votes, and the limits of a block, which LEDGERS checks and not LEDGER.

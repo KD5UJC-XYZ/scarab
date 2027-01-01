@@ -73,8 +73,8 @@ object DijkstraVectors:
       Bytes(before.value.take(head) ++ middle.value ++ before.value.takeRight(tail))
 
   /** A `NewEpochState` in two parts: its bytes with no outputs, and the outputs by their inputs,
-    * both packed (`encodeMap encodeMemPack encodeMemPack`, `LedgerState/Types.hs:259`,
-    * cardano-ledger f649f975).
+    * both packed (`encodeMap encodeMemPack encodeMemPack`, `LedgerState/Types.hs:262`,
+    * cardano-ledger 8261c3ff).
     */
   final case class WholeState(withoutOutputs: Bytes, outputs: Map[Bytes, Bytes])
 
@@ -142,10 +142,12 @@ object DijkstraVectors:
     case Value.ByteString(b) => b
     case other               => fail(s"not bytes: $other")
 
-  private def globals(build: ReferenceBuild): Globals =
-    val setup = right(NodeSetup.fromDirectory(ReferenceBuild.Leios)(genesis))
-    val read = Globals(setup.globals, setup.geometry)
-    read.copy(ledger = read.ledger.copy(referenceBuild = build))
+  /** What the node of `build` takes from the genesis files of the cases. */
+  def setup(build: ReferenceBuild): NodeSetup = right(NodeSetup.fromDirectory(build)(genesis))
+
+  def globals(build: ReferenceBuild): Globals =
+    val node = setup(build)
+    Globals(node.globals, node.geometry)
 
   private given Decoder[Bytes] = Decoder[String].emap(Bytes.fromHex(_).leftMap(_.toString))
 
@@ -165,11 +167,10 @@ object DijkstraVectors:
       submission <- c.get[Bytes]("submission")
       block <- c.get[Bytes]("block")
       submitted <- c.get[Answer]("submitted")
-      inBlock <- c
-        .downField("inBlock")
-        .get[String]("accepted")
-        .as(submitted)
-        .orElse(c.get[Answer]("inBlock"))
+      answer = c.downField("inBlock")
+      inBlock <- (answer.get[String]("accepted").toOption, submitted) match
+        case (Some("same"), accepted: Answer.Accepted) => Right(accepted)
+        case _                                         => answer.as[Answer]
     yield Case(name, submission, block, submitted, inBlock)
   )
 

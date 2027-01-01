@@ -2,8 +2,8 @@
 # Ledger engine: Scarab's transaction rules outside the node
 
 **Status**: Built 2026-12-24 as the module `ledger-engine`, after two rounds of independent review of the design; what
-the build changed is in [section 8](#8-as-built). It covers Byron ([section 9.1](#91-byron), built 2026-12-31) and Shelley to
-Conway; Dijkstra is planned ([section 9](#9-the-remaining-eras)). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
+the build changed is in [section 8](#8-as-built). It covers every era: Byron ([section 9.1](#91-byron), built 2026-12-31),
+Shelley to Conway, and Dijkstra under the builds that enter it ([section 9.2](#92-dijkstra), built 2027-01-01). **No persisted format changes** ([FMT-1](../design-rules.md#fmt-1)).
 
 Pins: cardano-ledger f649f975 and ouroboros-consensus 82ecba32, as the code it wraps cites them.
 
@@ -15,7 +15,7 @@ surface that takes a transaction's bytes and a state and returns a typed verdict
 surface. It adds no rule and changes no verdict.
 
 Not in the first stage: fetching outputs lazily, reports of script runs, the reference's report names, ticking and epoch
-boundaries, Byron (since added), Dijkstra, Scala.js, publishing, and adapters for other libraries. The node does not use the module;
+boundaries, Byron and Dijkstra (both since added), Scala.js, publishing, and adapters for other libraries. The node does not use the module;
 the reader they share is in `ledger` (section 3).
 
 ## 2. Surface
@@ -218,7 +218,7 @@ edits none. `RelayedTransactions` uses the same era readers with a fallback of i
 the first stage, not the end.
 
 - **Byron**, built 2026-12-31: all four payloads of its mempool, and a block's payments ([section 9.1](#91-byron)).
-- **Dijkstra**, proposed, not implemented: the Leios build's and 12.0's ([section 9.2](#92-dijkstra)).
+- **Dijkstra**, built 2027-01-01: a submission and a block's transaction, under the Leios build and 12.0 ([section 9.2](#92-dijkstra)).
 
 Each era lands beside the same era of
 [`consensus-engine`](consensus-engine.md#6-the-later-eras). A session stays one point: applying a block's body, ticking
@@ -343,8 +343,9 @@ configured otherwise refuses payments from the addresses it locks.
   proofs, its signer, an endorsement's) are defects if a rule ever returns one here, never a refusal.
 - A reader that runs out of stack has not read the payload: `NoVerdict.Unreadable`. Its only other bound is the greatest size of an
   input, so a list or a string said to be longer than that is malformed, as in the reference.
-- A fee parameter whose fixed part is out of range is the state's defect: the reference reads no such parameter. So is a negative size,
-  which no payment has. A sum of the fee that overflows is a refusal.
+- A fee whose fixed part is over the greatest lovelace has three outcomes, by where it is. In a submitted proposal it is malformed: the
+  reference's reader refuses it. In the state's adopted parameters it is the state's defect and no verdict, as the reference reads no such
+  parameter; so is a negative size, which no payment has. A sum of the fee that overflows is a refusal.
 - Every other error is `Refused`, with the typed cause of the rule.
 
 `submit` is the ledger's judgment only, as in the other eras. The node first measures a submission of any of the four kinds
@@ -377,7 +378,7 @@ No format changes: the session holds `ByronLedgerState` as it is.
 
 ### 9.2 Dijkstra
 
-**Status: reviewed 2026-12-31, not implemented.** Pins of the Leios build unless said otherwise: cardano-ledger 8261c3ff and
+**Status: reviewed 2026-12-31, built 2027-01-01**; what the build changed is at the end. Pins of the Leios build unless said otherwise: cardano-ledger 8261c3ff and
 ouroboros-consensus ee9649b0. Those of 12.0 are ea09ca5b and, for the ledger, one revision per package
 ([ADR 0001](../adr/0001-haskell-node-as-reference.md)): the Dijkstra package is at 89d02d31, the core package is not. Paths under `Dijkstra/` are of
 `eras/dijkstra/impl/src/Cardano/Ledger`. Much of the port in `ledger` cites 9df9f98c; what this section relies on is read again at the build's own pin.
@@ -458,9 +459,10 @@ the block's rules and by neither entry.
    reference's own in Dijkstra (`Dijkstra/TxInfo.hs:369-383`), unlike in the eras `TranslationOrigin.ofAlonzo` was
    written for, so Dijkstra has its own table.
 
-**A known difference in a failure's text.** `Horizon` writes no Peras round length and round 0 at each bound. Consensus gives Dijkstra rounds of 90
-slots (`Peras/Params.hs:243-245`) and counts those completed at the era's end (`HardFork/History/Summary.hs:125-154`). The text of a past-horizon error is inside the encoded failure, so its bytes differ from the reference's, in the node too. The
-verdict is the same. It is on the list of [#1865](https://github.com/KD5UJC-XYZ/scarab/issues/1865), and is corrected before the era is called covered.
+**A failure's text.** The text of a past-horizon error is inside the encoded failure and prints the era history, its Peras rounds too. `Horizon` holds
+them: consensus gives Dijkstra rounds of 90 slots (`Peras/Params.hs:243-245`) and counts those completed at the era's end
+(`HardFork/History/Summary.hs:125-154`). The failure of a PlutusV4 script still differs from the reference's in its text, in the node too, which has no
+printer for V4's context ([item of #796](https://github.com/KD5UJC-XYZ/scarab/issues/796#issuecomment-8289561715)). The verdict, the failures and their order are the same.
 
 **Not covered:** an endorser block's closure, its certificate and announcement, and Leios votes. Governance votes in a transaction are covered.
 
@@ -486,7 +488,17 @@ Plutus scripts, guards and sub-transactions. The devnet chain has one payment.
 
 Provider failures and this build's limits have no reference case; `ByronEngineOutcomeSuite`'s way is taken for them.
 
-**Order of work:** the package plans of both builds' oracles; the oracle and its fixture for the Leios build; the engine, with the one step moved; the horizon's text; then 12.0's run of the
-oracle. Until a build's run passes, the compatibility page calls Dijkstra implemented and unconfirmed for it. A new Leios pin means
-recording again, and no stability is promised for this era. No persisted format changes: the fixtures hold transactions, failures and fields of the state,
+**As built.**
+
+- The oracle has 217 cases on two states, run on the ledgers of both builds ([fixture](../../fixtures/reference/dijkstra-mempool/README.md)).
+  `DijkstraEngineReferenceSuite` compares both entries with every one: the kind of the answer, the encoded failures in order, and the whole state after.
+  Two things are left out of the encoded failures: the text of a failed V4 script, of which the cause is compared, and in a past-horizon text the
+  hash that cabal gives a package, which differs between any two builds.
+- `DijkstraEngineNodeSuite` has the devnet's payment, whose state after is the one its block leaves but for the announcement, and the node's pool on every submission.
+  `DijkstraEngineOutcomeSuite` has the outcomes no case reaches.
+- The Peras rounds were added to `Horizon` with this, so the node's text has them too. The suite compares the node's own history with the one
+  consensus gave the oracle.
+- A new Leios pin means recording again, and no stability is promised for this era.
+
+No persisted format changes: the fixtures hold transactions, failures and fields of the state,
 and no native snapshot.

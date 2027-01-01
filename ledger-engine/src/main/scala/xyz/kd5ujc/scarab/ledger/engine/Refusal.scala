@@ -73,7 +73,7 @@ private[engine] object Refusal:
       .collectFirstSome {
         case DijkstraMempoolPredFailure.LedgerFailure(e)    => ofDijkstraLedger(e)
         case DijkstraMempoolPredFailure.AllInputsAreSpent() => None
-        // no rule of the reference's makes one (`Dijkstra/Rules/Mempool.hs:79-122`)
+        // no rule of the reference's makes one (`Dijkstra/Rules/Mempool.hs:79-122`, cardano-ledger 8261c3ff)
         case DijkstraMempoolPredFailure.MempoolFailure(problem) =>
           Some(NoVerdict.Defect(RuleDefect.Mempool(problem)))
       }

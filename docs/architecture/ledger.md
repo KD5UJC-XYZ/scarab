@@ -16,7 +16,7 @@ Epochs and slots are absolute, so `firstSlot(epoch)`, `epochOf(slot)`, the stabi
 TPraos overlay, KES periods and PPUP deadlines all work across the boundary. `NodeSetup` derives
 it from `shelley-genesis.json`, `byron-genesis.json` and the node configuration
 (`Test<Era>HardForkAtEpoch`). Byron slots per epoch are always `10 * k` of `byron-genesis.json`
-(`protocolConsts.k`); every decoder takes them as a parameter and nothing defaults them. The first
+(`protocolConsts.k`); every decoder takes them as a parameter, and only the hand-run capture tool defaults them. The first
 Shelley epoch has three sources:
 
 - `TestShelleyHardForkAtEpoch: 0` (Preview, `cardano-testnet` clusters): the chain starts in Shelley,

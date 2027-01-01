@@ -23,7 +23,7 @@
   },
   "def ledger.era.rules.DijkstraMempool.mempoolTransition": {
    "class": "Mirror",
-   "digest": "2bb13b5b6e5a8c58",
+   "digest": "20fa4687436dccaa",
    "evidence": [
     "DijkstraLedgerSuite"
    ],
@@ -415,6 +415,12 @@
     "object ledger.era.rules.InjectMempoolFailure"
    ],
    "reason": "the companions of LEDGER's and MEMPOOL's failures, events, injections and embeddings, and the module objects of LEDGER, LEDGERS and MEMPOOL at Dijkstra, with each type's equality with itself only: Scala containers with no counterpart (#85)"
+  },
+  {
+   "definitions": [
+    "def ledger.era.rules.DijkstraMempool.allInputsAreSpent"
+   ],
+   "reason": "the condition of mempoolTransition's first predicate, named so that the ledger engine, which reads a transaction's stored outputs before the run, can ask it first (#1974)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/DijkstraMempool.scala"

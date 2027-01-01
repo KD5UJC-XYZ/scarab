@@ -1190,7 +1190,10 @@
         "SessionSuite",
         "ByronEngineReferenceSuite",
         "ByronEngineRecordedSuite",
-        "ByronEngineOutcomeSuite"
+        "ByronEngineOutcomeSuite",
+        "DijkstraEngineReferenceSuite",
+        "DijkstraEngineNodeSuite",
+        "DijkstraEngineOutcomeSuite"
       ],
       "docs": [
         "docs/design/ledger-engine.md"

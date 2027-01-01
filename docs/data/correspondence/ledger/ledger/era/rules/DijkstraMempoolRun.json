@@ -57,9 +57,10 @@
   {
    "definitions": [
     "def ledger.era.rules.DijkstraMempoolRun.utxoOf",
+    "def ledger.era.rules.DijkstraMempoolRun.withProposals",
     "object ledger.era.rules.DijkstraMempoolRun"
    ],
-   "reason": "the run of Dijkstra's MEMPOOL as the node's pool applies a transaction, on the fused interpreter, and the read of the stored outputs of a transaction's inputs at every level into the era, which the reference's mempool takes from its ledger tables (getTransactionKeySets, ouroboros-consensus 2416493b Shelley/Ledger/Mempool.hs:226-230) (#54)"
+   "reason": "the run of Dijkstra's MEMPOOL as the node's pool applies a transaction, on the fused interpreter, and the read of the stored outputs of a transaction's inputs at every level into the era, which the reference's mempool takes from its ledger tables (getTransactionKeySets, ouroboros-consensus 2416493b Shelley/Ledger/Mempool.hs:226-230), and the proposals, a state beside the ledger's in the run, put back into its governance state (#54)"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/era/rules/DijkstraMempoolRun.scala"

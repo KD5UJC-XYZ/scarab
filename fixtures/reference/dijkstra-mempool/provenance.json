@@ -2,6 +2,10 @@
   "schemaVersion": 1,
   "measuredAt": "2027-01-01",
   "scope": "What MEMPOOL answers on 217 submitted Dijkstra transactions and LEDGER on the same ones in a block, at the two builds whose node enters the era; no block, endorser block, header or node is run",
+  "ledgerSourceCommit": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
+  "consensusSourceCommit": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
+  "sourceNote": "The two commits are the Leios build's. 12.0's packages are the released ones, by version in builds.",
+  "cases": 217,
   "compiler": "GHC 9.10.3",
   "builds": {
     "leios": {

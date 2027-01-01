@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.engine
 
-import cats.syntax.all.*
 import java.util.Base64
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
+import xyz.kd5ujc.scarab.consensus.state.{MirrorClock, Placement}
 import xyz.kd5ujc.scarab.ledger.state.TxIx
 import xyz.kd5ujc.scarab.node.ntc.{ContextErrorTags, DijkstraFailureCbor}
+import xyz.kd5ujc.scarab.protocol.Era
 
 /** [[LedgerEngine]] answers on every case of [[DijkstraVectors]] what the ledger of each build
   * answers: the same bytes malformed, the same failures in the same order as the ledger encodes
-  * them (but the text of a failed PlutusV4 script, [[unprinted]]), and the same whole state after.
+  * them, but for the text of a failed PlutusV4 script ([[unprinted]]), and the same whole state
+  * after.
   */
 class DijkstraEngineReferenceSuite extends FunSuite:
-  import DijkstraVectors.{Answer, Case, Group, Judged, WholeState}
+  import DijkstraVectors.{Answer, Case, Group, Judged, WholeState, right}
 
   /** The name cabal gave a package where the text of a slot past the horizon has it: the oracle's
     * build and the node's release name theirs differently, by a hash or by the place it was built.
@@ -23,14 +25,15 @@ class DijkstraEngineReferenceSuite extends FunSuite:
   /** The text of each failed PlutusV4 script in `n`: the second of the three fields of its
     * description, of which the third is the Base64 of `[version, [language, script], …]`. The
     * ledger prints the script's context there, and the node has no printer for V4's yet (#796). The
-    * engine's answer has the cause and the context itself, whose bytes are the third field.
+    * cause is compared, and the engine's answer has the context itself, whose bytes are the third
+    * field.
     */
-  private def unprinted(n: Node): Vector[Bytes] = n.value match
+  private def unprinted(n: Node): Vector[(Bytes, String)] = n.value match
     case Value.Arr(fields @ Vector(_, text, context)) =>
       (text.value, context.value) match
-        case (Value.Text(_), Value.ByteString(encoded))
+        case (Value.Text(shown), Value.ByteString(encoded))
             if encoded.size > 32 && Base64.getDecoder.decode(encoded.toArray)(3) == 3 =>
-          Vector(text.original)
+          Vector(text.original -> causeOf(shown))
         case _ => fields.flatMap(unprinted)
     case Value.Arr(fields)   => fields.flatMap(unprinted)
     case Value.Tag(_, inner) => unprinted(inner)
@@ -45,28 +48,35 @@ class DijkstraEngineReferenceSuite extends FunSuite:
     if text.contains("PastHorizon {") then
       package_.replaceAllIn(text, "$1").replaceAll("(?s)\u0079..PastHorizon", "PastHorizon")
     else
-      unprinted(DijkstraVectors.right(Cbor.decode(bytes, Cbor.Limits.Unbounded)))
-        .foldLeft(bytes.hex)((hex, text) => hex.replace(text.hex, "(text)"))
+      unprinted(right(Cbor.decode(bytes, Cbor.Limits.Unbounded)))
+        .foldLeft(bytes.hex) { case (hex, (text, cause)) => hex.replace(text.hex, cause) }
+
+  /** Why the script failed, by the ledger's text or by the node's own. */
+  private def causeOf(shown: String): String =
+    if shown.contains("from an explicit use of 'error'") || shown == "CekError ErrorTerm" then
+      "(error)"
+    else if shown.contains("due to overspending the budget") || shown == "execution budget exceeded"
+    then "(budget)"
+    else fail(s"another cause: $shown")
 
   /** What the engine answers, in the form of the fixture. */
   private def answer(of: Judged)(
       verdict: Either[NoVerdict, TxVerdict]
-  ): Either[String, (String, Vector[String])] =
+  ): Either[NoVerdict, (String, Vector[String])] =
     given ContextErrorTags = ContextErrorTags.of(of.build)
-    verdict.leftMap(_.toString).flatMap {
+    verdict.map {
       case TxVerdict.Accepted(next, _) =>
-        val after = next.state(EngineEra.InDijkstra).getOrElse(fail("another era"))
-        Right(accepted(of.written(after)))
-      case TxVerdict.Malformed(_) => Right(("malformed", Vector.empty))
+        accepted(of.written(next.state(EngineEra.InDijkstra).getOrElse(fail("another era"))))
+      case TxVerdict.Malformed(_)                                => ("malformed", Vector.empty)
       case TxVerdict.Refused(Failures.DijkstraMempool(failures)) =>
-        DijkstraFailureCbor
-          .applyTxError(failures)
-          // `[[7, failures]]`, of which the ledger writes the failures
-          .bimap(_.toString, bytes => ("refused", Vector(comparable(Bytes(bytes.value.drop(3))))))
+        // `[[7, failures]]`, of which the ledger writes the failures
+        val sent = right(DijkstraFailureCbor.applyTxError(failures))
+        ("refused", Vector(comparable(Bytes(sent.value.drop(3)))))
       case TxVerdict.Refused(Failures.DijkstraLedger(failures)) =>
-        failures.toChain.toVector
-          .traverse(DijkstraFailureCbor.ledger(_))
-          .bimap(_.toString, bytes => ("refused", bytes.map(comparable)))
+        (
+          "refused",
+          failures.toChain.toVector.map(f => comparable(right(DijkstraFailureCbor.ledger(f))))
+        )
       case TxVerdict.Refused(other) => fail(s"another era's failures: $other")
     }
 
@@ -82,17 +92,28 @@ class DijkstraEngineReferenceSuite extends FunSuite:
 
   /** Where the two are not the same, in a line. */
   private def difference(
-      found: Either[String, (String, Vector[String])],
+      found: Either[NoVerdict, (String, Vector[String])],
       wanted: (String, Vector[String])
   ): Option[String] = found match
     case Right(same) if same == wanted => None
-    case Left(none)                    => Some(s"no verdict (${none.take(600)}), not ${wanted._1}")
+    case Left(none) => Some(s"no verdict (${none.toString.take(600)}), not ${wanted._1}")
     case Right((kind, parts)) =>
       val at = parts.mkString("|").zip(wanted._2.mkString("|")).indexWhere(_ != _)
       def near(xs: Vector[String]) = xs.mkString("|").slice(at - 40, at + 200)
       Some(s"$kind ${near(parts)}\n      not ${wanted._1} ${near(wanted._2)}")
 
   Judged.values.foreach { of =>
+    test(s"${of.build.name}: the node gives the rules the same era history") {
+      val node = DijkstraVectors.setup(of.build)
+      val placement = Placement(node.geometry, node.byronHistory, node.praos.forks)
+      of.groups.foreach(group =>
+        assertEquals(
+          MirrorClock.horizon(node.mirrorStart, placement, Era.Dijkstra, group.slot.toBigInt),
+          group.history
+        )
+      )
+    }
+
     def compared(entry: String)(
         judge: (Group, Case) => Either[NoVerdict, TxVerdict],
         wanted: Case => Answer
