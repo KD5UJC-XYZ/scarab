@@ -12,14 +12,19 @@ import xyz.kd5ujc.scarab.uplc.DefaultFun.*
   * twice there; [[BlsBackend.answerSharing]] must.
   */
 object MutatingBls:
+  /** What reads a point, where a library keeps a form of it for that reader alone. */
+  private enum Reader:
+    case Loop, LongSum
+
   /** A value that an operation can write to. */
   private final class Cell[A](val initial: A):
     private val held = AtomicReference(initial)
+    private val kept = AtomicReference(Map.empty[Reader, A])
     def value: A = held.get
     def write(a: A): Unit = held.set(a)
-
-  /** The points from which blst sums with buckets. */
-  private val LongSum = 32
+    def valueFor(reader: Reader): A = kept.get.getOrElse(reader, value)
+    def writeFor(reader: Reader, a: A): Unit =
+      val _ = kept.updateAndGet(_.updated(reader, a))
 
   /** The operand that is written to. */
   private enum Spoils:
@@ -35,6 +40,8 @@ object MutatingBls:
     case LongSumFirst(group: Group)
     case LongSumNative(group: Group)
     case LongSumAffine(group: Group)
+    case LongSumForLoops(group: Group)
+    case LongSumForSums(group: Group)
     case SumLast(group: Group)
     case LoopG1
     case LoopG2
@@ -95,14 +102,18 @@ object MutatingBls:
       spoil(Spoils.Multiplied(group), a, product)
       made(product)
     def multiScalarMul(ks: Vector[BigInt], ps: Vector[Cell[P]]): Result[Cell[P]] =
-      val sum = right.multiScalarMul(ks, ps.map(_.value))
+      val long = ps.sizeIs >= BlsBackend.LongSum
+      val sum =
+        right.multiScalarMul(ks, ps.map(p => if long then p.valueFor(Reader.LongSum) else p.value))
       ps.headOption.foreach(spoil(Spoils.SumFirst(group), _, sum))
       ps.lastOption.foreach(spoil(Spoils.SumLast(group), _, sum))
-      if ps.sizeIs >= LongSum then
+      if long then
         ps.headOption.foreach { p =>
           spoil(Spoils.LongSumFirst(group), p, sum)
           spoil(Spoils.LongSumNative(group), p, sum)
           spoil(Spoils.LongSumAffine(group), p, sum)
+          if spoils == Spoils.LongSumForLoops(group) then sum.foreach(p.writeFor(Reader.Loop, _))
+          if spoils == Spoils.LongSumForSums(group) then sum.foreach(p.writeFor(Reader.LongSum, _))
         }
       made(sum)
 
@@ -114,7 +125,7 @@ object MutatingBls:
     val g2: BlsGroup[P2] = CellGroup(ScarabBls.g2, Group.G2, spoils)
 
     def millerLoop(a: P1, b: P2): Result[Ml] =
-      val loop = ScarabBls.millerLoop(a.value, b.value)
+      val loop = ScarabBls.millerLoop(a.valueFor(Reader.Loop), b.valueFor(Reader.Loop))
       if spoils == Spoils.LoopG1 then ScarabBls.g1.neg(a.value).foreach(a.write)
       // the loop's running point ends at a multiple of the operand by the curve's parameter
       if spoils == Spoils.LoopG2 then
@@ -174,5 +185,9 @@ object MutatingBls:
     of(Bls12_381_G1_multiScalarMul, "a point but not its bytes", Spoils.LongSumNative(Group.G1)),
     of(Bls12_381_G2_multiScalarMul, "a point but not its bytes", Spoils.LongSumNative(Group.G2)),
     of(Bls12_381_G1_multiScalarMul, "a point's affine form", Spoils.LongSumAffine(Group.G1)),
-    of(Bls12_381_G2_multiScalarMul, "a point's affine form", Spoils.LongSumAffine(Group.G2))
+    of(Bls12_381_G2_multiScalarMul, "a point's affine form", Spoils.LongSumAffine(Group.G2)),
+    of(Bls12_381_G1_multiScalarMul, "what a loop reads", Spoils.LongSumForLoops(Group.G1)),
+    of(Bls12_381_G2_multiScalarMul, "what a loop reads", Spoils.LongSumForLoops(Group.G2)),
+    of(Bls12_381_G1_multiScalarMul, "what a long sum reads", Spoils.LongSumForSums(Group.G1)),
+    of(Bls12_381_G2_multiScalarMul, "what a long sum reads", Spoils.LongSumForSums(Group.G2))
   )

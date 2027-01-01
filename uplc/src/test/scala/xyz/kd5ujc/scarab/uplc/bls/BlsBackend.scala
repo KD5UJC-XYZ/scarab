@@ -78,6 +78,10 @@ trait BlsBackend:
     * library may keep the bytes a point was read from, or its affine form for the second operand of
     * a sum, beside its own form of it. The other point is a third one, since the sum of two equal
     * points is a doubling and may read neither. Miller results are compared by `finalVerify`.
+    *
+    * A library may keep one more form of a point, which only its sums of many points and its Miller
+    * loops read. So the inputs of such a sum are also compared by a Miller loop each, and together
+    * by a second sum.
     */
   private def unchanged(made: Made): Result[Unit] =
     def same(what: String, equal: Result[Boolean]): Result[Unit] =
@@ -101,7 +105,46 @@ trait BlsBackend:
           miller(e).runA(Made(shares = false)).flatMap(finalVerify(l, _))
         )
       )
+      other1 <- g1.hashToGroup(Another, Bytes.empty)
+      other2 <- g2.hashToGroup(Another, Bytes.empty)
+      _ <- longSums(made.points1).traverse_(inputs =>
+        same("an input of a G1 sum", summed(g1, inputs, point1, millerLoop(_, other2)))
+      )
+      _ <- longSums(made.points2).traverse_(inputs =>
+        same("an input of a G2 sum", summed(g2, inputs, point2, millerLoop(other1, _)))
+      )
     yield ()
+
+  /** The distinct inputs of each sum of many points, with the values the sum was given. */
+  private def longSums[P](points: Map[PointExpr, P]): Vector[Vector[(PointExpr, P)]] =
+    points.keys.toVector.collect {
+      case PointExpr.MultiScalarMul(_, ps) if ps.sizeIs >= BlsBackend.LongSum =>
+        ps.distinct.flatMap(p => points.get(p).map(p -> _))
+    }
+
+  /** Whether the inputs of a sum still give what fresh ones do, in a Miller loop and in a sum. The
+    * inputs are repeated up to a sum of many points, each with a scalar of full size.
+    */
+  private def summed[P](
+      group: BlsGroup[P],
+      inputs: Vector[(PointExpr, P)],
+      afresh: PointExpr => Eval[P],
+      loop: P => Result[Ml]
+  ): Result[Boolean] =
+    val terms = inputs.size.max(BlsBackend.LongSum)
+    val scalars = Vector.iterate(BigInt(3).modPow(200, BlsCurve.R), terms)(_ * 3 % BlsCurve.R)
+    def sum(ps: Vector[P]): Result[Bytes] =
+      group
+        .multiScalarMul(scalars, Vector.tabulate(terms)(i => ps(i % ps.size)))
+        .flatMap(group.compress)
+    for
+      fresh <- inputs.traverse((e, _) => afresh(e).runA(Made(shares = false)))
+      used = inputs.map(_._2)
+      // before the sums, which could change the fresh inputs just as they changed the used ones
+      loops <- used.zip(fresh).forallM((p, q) => (loop(p), loop(q)).flatMapN(finalVerify))
+      a <- sum(used)
+      b <- sum(fresh)
+    yield loops && a == b
 
   /** The message whose hash is the other point of [[unchanged]]; no case hashes it. */
   private val Another: Bytes = Bytes.wrap("another point".getBytes("US-ASCII"))
@@ -178,3 +221,7 @@ trait BlsBackend:
     once(_.loops.get(expr), (m, l) => m.copy(loops = m.loops.updated(expr, l)))(expr match
       case MillerExpr.Loop(a, b) => taking(point1(a), point2(b))(millerLoop)
       case MillerExpr.Mul(a, b)  => taking(miller(a), miller(b))(mulMlResult))
+
+object BlsBackend:
+  /** The points from which blst sums with buckets. */
+  val LongSum: Int = 32
