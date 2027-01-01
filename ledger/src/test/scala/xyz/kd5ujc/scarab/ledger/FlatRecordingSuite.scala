@@ -188,12 +188,32 @@ class FlatRecordingSuite extends munit.FunSuite:
       Horizon.Era(Horizon.Edge(0, 0, 0), None, Horizon.Params(1, 1, 1, 1))
     )
     // the text the recordings of the Babbage forecast horizons were made with
-    assertEquals(
-      FlatRecording.canonical(summaries),
-      s"${summaries.toString.length}:${summaries.toString}"
-    )
+    val recorded = "NonEmptyVector(Era(Edge(0,0,0),None,Params(1,1,1,1)))"
+    assertEquals(FlatRecording.canonical(summaries), s"${recorded.length}:$recorded")
     // the same text as a text leaf is refused, rather than given the vector's cell
-    intercept[munit.FailException](FlatRecording.cell(summaries.toString))
+    intercept[munit.FailException](FlatRecording.cell(recorded))
+  }
+
+  test(
+    "an era summary's Peras rounds are left out of the cell where there are none, and only there"
+  ) {
+    def cell(start: BigInt, end: BigInt, length: Option[BigInt]) = FlatRecording.cell(
+      cats.data.NonEmptyVector.one(
+        Horizon.Era(
+          Horizon.Edge(0, 0, 0, start),
+          Some(Horizon.Edge(1, 1, 1, end)),
+          Horizon.Params(1, 1, 1, 1, length)
+        )
+      )
+    )
+    val cells = Vector(
+      cell(0, 0, None),
+      cell(1, 0, None),
+      cell(0, 1, None),
+      cell(0, 0, Some(0)),
+      cell(0, 0, Some(1))
+    )
+    assertEquals(cells.distinct, cells)
   }
 
   test("a past horizon of the 11.1 layout has the cell it was recorded with, any other its own") {
