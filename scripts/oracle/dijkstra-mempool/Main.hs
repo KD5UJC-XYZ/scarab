@@ -102,7 +102,8 @@ import Lens.Micro ((%~), (&), (.~), (^.))
 import Ouroboros.Consensus.Block (GenesisWindow (..), PerasRoundLength (..))
 import Ouroboros.Consensus.HardFork.Combinator.State.Infra (reconstructSummary)
 import Ouroboros.Consensus.HardFork.Combinator.State.Types (Current (..), HardForkState (..), Past (..), TransitionInfo (..))
-import Ouroboros.Consensus.HardFork.History (EraParams (..), Interpreter, PerasEnabled, SafeZone (..), Shape (..), initBound, interpreterToEpochInfo, mkInterpreter, pattern NoPerasEnabled, pattern PerasEnabled)
+import Ouroboros.Consensus.HardFork.History (EraParams (..), Interpreter, PerasEnabled, SafeZone (..), Shape (..), initBound, interpreterToEpochInfo, mkInterpreter, pattern NoPerasEnabled)
+import Ouroboros.Consensus.Peras.Params (dijkstraPerasRoundLength)
 import System.Environment (getArgs)
 import System.Exit (die)
 import System.FS.API.Types (MountPoint (..))
@@ -165,7 +166,7 @@ history byronK byronSlotMillis sg tip = mkInterpreter . reconstructSummary shape
     shelley = EraParams (sgEpochLength sg) (mkSlotLength (fromNominalDiffTimeMicro (sgSlotLength sg))) (StandardSafeZone window) (GenesisWindow window)
     older = ExactlyCons (shelley NoPerasEnabled)
     shape :: Shape Eras
-    shape = Shape . ExactlyCons byron . older . older . older . older . older . older $ ExactlyCons (shelley (PerasEnabled (PerasRoundLength 90))) ExactlyNil
+    shape = Shape . ExactlyCons byron . older . older . older . older . older . older $ ExactlyCons (shelley dijkstraPerasRoundLength) ExactlyNil
     empty = TS (K (Past initBound initBound))
     inDijkstra :: Telescope (K Past) (Current (K ())) Eras
     inDijkstra = empty . empty . empty . empty . empty . empty . empty $ TZ (Current initBound (K ()))
@@ -367,6 +368,12 @@ entities network =
   , both "reference-input-also-spent" (rich network 10 0 (referenceInputsTxBodyL .~ Set.singleton (funds 10))) Accepts
   , both "sub-register" (subbed [bob] (certsTxBodyL .~ SSeq.singleton (RegDepositTxCert (credential bob) (Coin stakeDeposit))) stakeDeposit) Accepts
   , both "sub-register-again" (subbed [] (certsTxBodyL .~ SSeq.singleton (RegDepositTxCert (credential alice) (Coin stakeDeposit))) stakeDeposit) (Refuses "DelegAccountAlreadyRegistered")
+  , both "sub-register-and-unregister" (subbed [bob] (certsTxBodyL .~ SSeq.fromList [RegDepositTxCert (credential bob) (Coin stakeDeposit), UnRegDepositTxCert (credential bob) (Coin stakeDeposit)]) 0) Accepts
+  , both "sub-delegate" (subbed [] (certsTxBodyL .~ SSeq.singleton (DelegTxCert (credential alice) (DelegVote DRepAlwaysAbstain))) 0) Accepts
+  , both "sub-register-and-delegate" (subbed [bob] (certsTxBodyL .~ SSeq.singleton (RegDepositDelegTxCert (credential bob) (DelegVote DRepAlwaysNoConfidence) (Coin stakeDeposit))) stakeDeposit) Accepts
+  , both "sub-register-drep" (subbed [bob] (certsTxBodyL .~ SSeq.singleton (RegDRepTxCert (credential bob) (Coin drepDeposit) (SJust anchor))) drepDeposit) Accepts
+  , both "sub-update-drep" (subbed [] (certsTxBodyL .~ SSeq.singleton (UpdateDRepTxCert (credential alice) (SJust anchor))) 0) Accepts
+  , both "sub-unregister-drep" (subbed [] (certsTxBodyL .~ SSeq.singleton (UnRegDRepTxCert (credential alice) (Coin drepDeposit))) (negate drepDeposit)) Accepts
   , both "sub-withdraw" (subbed [] (withdraw alice 5_000_000) (-5_000_000)) Accepts
   , both "sub-deposit" (subbed [] (deposit network alice 7) 7) Accepts
   , both "sub-deposit-to-no-account" (subbed [] (deposit network bob 7) 7) (Refuses "SubDirectDepositAccountsMissing")
@@ -742,6 +749,9 @@ pools pp network =
   , both "pool-wrong-network" (registering [] [(poolOf bob SNothing) {sppAccountAddress = account (if network == Testnet then Mainnet else Testnet) alice}]) (Refuses "WrongNetworkPOOL")
   , both "pool-again-with-a-key" (registering [] [poolOf bob SNothing, poolOf bob (SJust (blsKey 7 7))] & reduced) Accepts
   , both "sub-pool-with-a-key" (subRegistering (blsKey 7 7)) Accepts
+  , both "sub-pool-and-its-retirement" (richSub deposit (certsTxBodyL .~ SSeq.fromList [RegPoolTxCert (poolOf bob SNothing), RetirePoolTxCert (pool bob) (EpochNo 1)])) Accepts
+  , both "sub-authorize" (richSubBy [alice, carol] 0 (certsTxBodyL .~ SSeq.singleton (AuthCommitteeHotKeyTxCert (credential carol) (credential bob)))) Accepts
+  , both "sub-resign" (richSubBy [alice, carol] 0 (certsTxBodyL .~ SSeq.singleton (ResignCommitteeColdTxCert (credential carol) SNothing))) Accepts
   , both "sub-proposal" subProposing Accepts
   , both "sub-pool-key-with-the-proof-of-another" (subRegistering (blsKey 7 8)) (Refuses "BlsKeyInvalidProofOfPossession")
   , let (submission', block') = flagged False (failing (blsKey 7 8)) in Case "failing-script-and-the-proof-of-another" submission' block' (Refuses "BlsKeyInvalidProofOfPossession") Accepts
@@ -766,11 +776,12 @@ pools pp network =
     voting voter = votingProceduresTxBodyL .~ VotingProcedures (Map.singleton voter (Map.singleton (GovActionId (txIdTx (preparations network !! 1)) (GovActionIx 0)) (VotingProcedure VoteYes SNothing)))
     subRegistering key = richSub deposit (certsTxBodyL .~ SSeq.singleton (RegPoolTxCert (poolOf bob (SJust key))))
     subProposing = richSub actionDeposit (proposalProceduresTxBodyL .~ OSet.singleton (info network actionDeposit alice))
-    richSub more change =
+    richSub = richSubBy [alice, bob]
+    richSubBy keys more change =
       rich network 10 more $
         subTransactionsTxBodyL
           .~ OMap.singleton
-            ( signedSub [alice, bob] . mkBasicTx . change $
+            ( signedSub keys . mkBasicTx . change $
                 mkBasicTxBody
                   & inputsTxBodyL .~ Set.singleton (funds 1)
                   & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))

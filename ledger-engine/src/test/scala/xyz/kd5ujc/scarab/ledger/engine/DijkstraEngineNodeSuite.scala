@@ -11,14 +11,7 @@ import xyz.kd5ujc.scarab.ledger.{Block, PlutusReleases, PosixClock, Verdicts}
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
 import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
-import xyz.kd5ujc.scarab.ledger.state.{
-  Dijkstra,
-  LedgerState,
-  NewEpochState,
-  ShelleyBasedEra,
-  SlotNo,
-  TxIx
-}
+import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, NewEpochState, ShelleyBasedEra, SlotNo, TxIx}
 import xyz.kd5ujc.scarab.node.{MirrorSteps, NodeSetup}
 import xyz.kd5ujc.scarab.node.mempool.{DijkstraPoolEnv, DijkstraRead, DijkstraState, Rejection}
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
@@ -30,7 +23,7 @@ import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
   * payment's acceptance.
   */
 class DijkstraEngineNodeSuite extends FunSuite:
-  import DijkstraVectors.{Judged, WholeState, right}
+  import DijkstraVectors.{Judged, right}
 
   Judged.values.foreach { of =>
     test(s"${of.build.name}: the pool answers as the engine on every submission") {
@@ -132,20 +125,19 @@ class DijkstraEngineNodeSuite extends FunSuite:
     // the block's form: the same three parts and the flag
     val held = hex("84") ++ submitted.drop(1) ++ hex("f5")
     assert(blocks(40)._2.hex.contains(held.hex))
+    // the block's own rule records its announcement after its transactions
     val after = inDijkstra(applied(before, 40)).es.ls
+      .copy[Dijkstra](lastEbAnnouncement = ticked.es.ls.lastEbAnnouncement)
     // as the reference writes it: the table of outputs also counts the blocks applied to it
-    def written(nes: NewEpochState[Dijkstra], ls: LedgerState[Dijkstra]): WholeState =
-      Judged.Leios.written(nes.copy[Dijkstra](es = nes.es.copy[Dijkstra](ls = ls)))
+    val expected =
+      Judged.Leios.written(ticked.copy[Dijkstra](es = ticked.es.copy[Dijkstra](ls = after)))
     Vector(
       LedgerEngine.submit(session, submitted),
       LedgerEngine.inBlock(session, held, TxIx.minBound)
     ).foreach {
       case Right(TxVerdict.Accepted(next, IsPhase2Valid.Phase2Valid)) =>
-        // the block's own rule records its announcement after its transactions
         val found = next.state(EngineEra.InDijkstra).getOrElse(fail("another era"))
-        val announced =
-          found.es.ls.copy[Dijkstra](lastEbAnnouncement = after.lastEbAnnouncement)
-        assertEquals(written(found, announced), written(found, after))
+        assertEquals(Judged.Leios.written(found), expected)
       case other => fail(s"$other")
     }
   }

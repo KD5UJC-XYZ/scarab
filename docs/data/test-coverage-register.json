@@ -2427,7 +2427,7 @@
       "id": "dijkstra-mempool",
       "classification": "native-parity",
       "status": "covered",
-      "scope": "221 Dijkstra transactions, each as a client submits it and as a block holds it, on two states, judged by the unchanged ledgers of the Leios testnet's build (cardano-ledger 8261c3ff) and of 12.0.",
+      "scope": "230 Dijkstra transactions, each as a client submits it and as a block holds it, on two states, judged by the unchanged ledgers of the Leios testnet's build (cardano-ledger 8261c3ff) and of 12.0.",
       "assertion": "Both entries of the engine give the reference's kind of answer, its encoded failures in order, and the flag and the whole state after an accepted transaction. The node's own era history is the one consensus gave the ledger.",
       "rationale": "The text of a failed PlutusV4 script is left out but for its cause, as the node has no printer for V4's context (#796), and so is the hash cabal gives a package in a past-horizon text. A malformed case has only that the reference refuses it.",
       "owner": "Scarab maintainers",

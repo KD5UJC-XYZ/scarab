@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Dijkstra transactions, submitted and in a block
 
-221 cases measured on 2027-01-01 against the unchanged ledgers of the Leios testnet's build and of 12.0, for
+230 cases measured on 2027-01-01 against the unchanged ledgers of the Leios testnet's build and of 12.0, for
 [#1974](https://github.com/KD5UJC-XYZ/scarab/issues/1974): what each answers on a transaction a client submits (MEMPOOL) and on
 the same one in a block (LEDGER). The [oracle](../../../scripts/oracle/dijkstra-mempool/README.md) is committed; `provenance.json`
 records the pins and the hashes.

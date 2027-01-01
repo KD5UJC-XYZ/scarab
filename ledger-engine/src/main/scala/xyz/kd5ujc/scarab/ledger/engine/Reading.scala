@@ -68,16 +68,19 @@ private[engine] object Reading:
       .toLeft(TxVerdict.Malformed(MalformedTx.Undecodable(problem)))
 
   /** The limit of the CBOR reader that `error` is, if it is one: the reference's decoder counts no
-    * items, bytes or nesting ([[Cbor.Limits.Unbounded]]).
+    * items, bytes or nesting ([[Cbor.Limits.Unbounded]]). A count or a length past the reader's is
+    * none, as the reader has no bound here but the greatest size of an input: the bytes cannot hold
+    * what they declare, and the reference's decoder comes to their end.
     */
   def limitOf(error: Cbor.Error): Option[ReaderLimit] = error match
     case Cbor.Error.StackExhausted         => Some(ReaderLimit.Stack)
     case Cbor.Error.DetachedRecord(offset) => Some(ReaderLimit.DetachedRecord(offset))
     case budget @ (Cbor.Error.InvalidLimits | Cbor.Error.InputLimitExceeded |
-        Cbor.Error.ItemLimitExceeded | Cbor.Error.DepthLimitExceeded |
-        Cbor.Error.OutputLimitExceeded | Cbor.Error.StringLimitExceeded |
-        Cbor.Error.MapPairLimitExceeded) =>
+        Cbor.Error.DepthLimitExceeded | Cbor.Error.OutputLimitExceeded) =>
       Some(ReaderLimit.Budget(budget))
+    case Cbor.Error.ItemLimitExceeded | Cbor.Error.MapPairLimitExceeded |
+        Cbor.Error.StringLimitExceeded =>
+      None
     case Cbor.Error.UnexpectedEnd | Cbor.Error.InvalidAdditionalInformation(_) |
         Cbor.Error.TruncatedString | Cbor.Error.InvalidUtf8 | Cbor.Error.InvalidStringChunk |
         Cbor.Error.UnmatchedMapKey | Cbor.Error.UnsupportedSimpleValue(_) |

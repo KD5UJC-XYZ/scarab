@@ -6,9 +6,14 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.consensus.state.{MirrorClock, Placement}
 import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
+import xyz.kd5ujc.scarab.ledger.era.rules.{
+  DijkstraLedgerPredFailure,
+  DijkstraMempoolPredFailure,
+  EntitiesPredFailure
+}
 import xyz.kd5ujc.scarab.ledger.state.TxIx
 import xyz.kd5ujc.scarab.node.ntc.{ContextErrorTags, DijkstraFailureCbor}
-import xyz.kd5ujc.scarab.protocol.Era
+import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
 /** [[LedgerEngine]] answers on every case of [[DijkstraVectors]] what the ledger of each build
   * answers: the same bytes malformed, the same failures in the same order as the ledger encodes
@@ -100,6 +105,19 @@ class DijkstraEngineReferenceSuite extends FunSuite:
       case TxVerdict.Refused(other) => fail(s"another era's failures: $other")
     }
 
+  /** The build whose name for a legacy withdrawal of a part each failure of `verdict` has. */
+  private def legacyPart(verdict: TxVerdict): Vector[ReferenceBuild] =
+    val failures = verdict match
+      case TxVerdict.Refused(Failures.DijkstraLedger(all)) => all.toChain.toVector
+      case TxVerdict.Refused(Failures.DijkstraMempool(all)) =>
+        all.toChain.toVector.collect { case DijkstraMempoolPredFailure.LedgerFailure(e) => e }
+      case other => fail(s"$other")
+    failures.collect { case DijkstraLedgerPredFailure.DijkstraEntitiesFailure(e) => e }.collect {
+      case EntitiesPredFailure.WithdrawalAmountsInexactInLegacyMode(_) => ReferenceBuild.Leios
+      case EntitiesPredFailure.WithdrawalPositiveNonDrainingAmountsInLegacyMode(_) =>
+        ReferenceBuild.Release12_0
+    }
+
   /** The flag, the state but its outputs, then each output with its input. */
   private def accepted(state: WholeState, flag: IsPhase2Valid): (String, Vector[String]) =
     val outputs = state.outputs.toVector.map((in, out) => s"${in.hex} ${out.hex}").sorted
@@ -152,7 +170,7 @@ class DijkstraEngineReferenceSuite extends FunSuite:
         flag: Case => IsPhase2Valid
     ): Unit =
       test(s"${of.build.name}: $entry") {
-        assertEquals(of.groups.map(_.cases.size), Vector(217, 4))
+        assertEquals(of.groups.map(_.cases.size), Vector(226, 4))
         val differing = for
           group <- of.groups
           c <- group.cases
@@ -160,6 +178,19 @@ class DijkstraEngineReferenceSuite extends FunSuite:
         yield s"${c.name}: $line"
         assert(differing.isEmpty, differing.mkString(s"${differing.size} differ:\n", "\n", ""))
       }
+
+    // the two builds' constructors have one encoding, so the comparison does not tell them apart
+    test(s"${of.build.name}: a legacy withdrawal of a part is refused by the build's own name") {
+      val refused = for
+        group <- of.groups
+        c <- group.cases if c.name == "v3-withdraws-a-part"
+        verdict <- Vector(
+          LedgerEngine.submit(group.session, c.submission),
+          LedgerEngine.inBlock(group.session, c.block, TxIx.minBound)
+        )
+      yield legacyPart(right(verdict))
+      assertEquals(refused, Vector.fill(2)(Vector(of.build)))
+    }
 
     // a submission has no flag of its own but true
     compared("a submission")(

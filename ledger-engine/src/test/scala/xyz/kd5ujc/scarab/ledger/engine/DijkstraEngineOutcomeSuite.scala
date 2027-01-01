@@ -120,6 +120,20 @@ class DijkstraEngineOutcomeSuite extends FunSuite:
       case other                         => fail(s"$other")
   }
 
+  test("a declared size that no input holds is the transaction's fault") {
+    // an array of 2^31 items, a map of as many pairs, a string of as many bytes, and 2^64 - 1 items
+    Vector("9a80000000", "ba80000000", "5a80000000", "9bffffffffffffffff").foreach { hex =>
+      val raw = Bytes(hex.grouped(2).map(Integer.parseInt(_, 16).toByte).toVector)
+      Vector(
+        LedgerEngine.submit(group.session, raw),
+        LedgerEngine.inBlock(group.session, raw, xyz.kd5ujc.scarab.ledger.state.TxIx.minBound)
+      ).foreach {
+        case Right(TxVerdict.Malformed(MalformedTx.Undecodable(_))) => ()
+        case other                                                  => fail(s"$hex: $other")
+      }
+    }
+  }
+
   test("a voting key: bytes that are none are malformed, and a failed library is no verdict") {
     def read(cause: BlsError) = Reading.inEra(
       None,
