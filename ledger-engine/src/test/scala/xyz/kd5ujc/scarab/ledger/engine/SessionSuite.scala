@@ -139,6 +139,26 @@ class SessionSuite extends FunSuite:
     assertEquals(inFirstEpoch(EngineEra.InShelley, 2, 99, 100), Right(Era.Shelley -> BigInt(99)))
   }
 
+  test("a history whose Peras rounds have no length, or a number the reference does not hold") {
+    def rounds(length: BigInt) =
+      at(1000, oneEra(e => e.copy(params = e.params.copy(perasRoundLength = Some(length)))))
+    Vector(BigInt(0), BigInt(-1), BigInt(2).pow(64))
+      .foreach(n => assertEquals(rounds(n), Left(SessionError.PerasRoundLength(n))))
+
+    def next(round: BigInt) = at(
+      1000,
+      oneEra(e =>
+        e.copy(
+          start = e.start.copy(nextPerasRound = round),
+          end = e.end.map(_.copy(nextPerasRound = round))
+        )
+      )
+    )
+    assertEquals(next(BigInt(2).pow(64) - 1), at(1000))
+    Vector(BigInt(-1), BigInt(2).pow(64))
+      .foreach(n => assertEquals(next(n), Left(SessionError.PerasRound(n))))
+  }
+
   test("a history with a bound past 64 bits") {
     val n = BigInt(2).pow(64)
 

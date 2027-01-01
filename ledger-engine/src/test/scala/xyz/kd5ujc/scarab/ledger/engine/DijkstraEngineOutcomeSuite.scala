@@ -3,12 +3,15 @@ package xyz.kd5ujc.scarab.ledger.engine
 
 import cats.data.{NonEmptyChain, NonEmptyList}
 import munit.FunSuite
+import scala.collection.immutable.AbstractMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor}
 import xyz.kd5ujc.scarab.crypto.bls.{BlsError, Operand}
 import xyz.kd5ujc.scarab.ledger.{
   LedgerDecodeError,
   TestLedger,
   TranslationError,
+  TxIn,
+  TxOut,
   TxDefect,
   LedgerFailure,
   Utxo
@@ -81,6 +84,40 @@ class DijkstraEngineOutcomeSuite extends FunSuite:
       case Left(NoVerdict.Defect(RuleDefect.InDijkstra(DijkstraRuleDefect.UtxoState(_)))) => ()
       case other => fail(s"$other")
     }
+  }
+
+  /** Outputs in memory of which none can be read, only missed. */
+  private final class Unreadable(held: Map[TxIn, TxOut], failure: Throwable)
+      extends AbstractMap[TxIn, TxOut]:
+    def get(key: TxIn): Option[TxOut] = if held.contains(key) then throw failure else None
+    def iterator: Iterator[(TxIn, TxOut)] = held.iterator
+    def removed(key: TxIn): Map[TxIn, TxOut] = held.removed(key)
+    def updated[V >: TxOut](key: TxIn, value: V): Map[TxIn, V] = held.updated(key, value)
+
+  test("no stored output is read before the guard that every input is spent") {
+    val failure = IllegalStateException("broken")
+    val ls = state.es.ls
+    val outputs = ls.utxo.utxo.utxo
+    val unreadable =
+      outputs.copy(diff = Map.empty, resident = Unreadable(outputs.toMap, failure))
+    val broken = state.copy[Dijkstra](es =
+      state.es.copy[Dijkstra](ls =
+        ls.copy[Dijkstra](utxo = ls.utxo.copy[Dijkstra](utxo = UtxoTables(unreadable)))
+      )
+    )
+    val context =
+      LedgerContext.of(DijkstraVectors.globals(Judged.Leios.build), group.history)
+    val session = right(Session.at(EngineEra.InDijkstra, broken, group.slot, context))
+    LedgerEngine.submit(session, named("every-input-spent-but-a-sub's").submission) match
+      case Right(TxVerdict.Refused(Failures.DijkstraMempool(failures))) =>
+        assertEquals(
+          failures,
+          NonEmptyChain.one(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]())
+        )
+      case other => fail(s"$other")
+    LedgerEngine.submit(session, named("payment").submission) match
+      case Left(NoVerdict.Thrown(found)) => assertEquals(found, failure)
+      case other                         => fail(s"$other")
   }
 
   test("a voting key: bytes that are none are malformed, and a failed library is no verdict") {

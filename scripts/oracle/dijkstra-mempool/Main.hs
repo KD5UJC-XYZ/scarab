@@ -396,14 +396,15 @@ entities network =
                 mkBasicTxBody & inputsTxBodyL .~ Set.singleton (funds 1) & outputsTxBodyL .~ SSeq.singleton (to network 10_000_000)
             ]
 
-data Lock = Runs Language | Fails Language | Native (NativeScript E)
+data Lock = Runs Language | Fails Language | Divides Language | Native (NativeScript E)
 
 -- | The script itself. The two Plutus ones are the shortest that take the arguments of an output with a datum and
--- give unit or the error.
+-- give unit or the error. The third, of V3 on, divides one by nothing.
 scriptOf :: Lock -> Script E
 scriptOf = \case
   Runs l -> plutus l (if l < PlutusV3 then [0x46, 1, 0, 0, 0x22, 0x24, 0x99] else [0x45, 1, 1, 0, 0x24, 0x99])
   Fails l -> plutus l (if l < PlutusV3 then [0x46, 1, 0, 0, 0x22, 0x26, 0x01] else [0x45, 1, 1, 0, 0x26, 0x01])
+  Divides l -> plutus l [0x4b, 1, 1, 0, 0x23, 0x37, 0x06, 0x90, 0x01, 0x24, 0x00, 0x01]
   Native n -> fromNativeScript n
 
 -- | The script of these bytes, by the ledger's own reader.
@@ -589,7 +590,8 @@ plutuses build pp network =
        , both "sub-plutus-fails" (subbed (Fails PlutusV4)) mismatch
        , unflagged "sub-plutus-fails-as-said" (subbed (Fails PlutusV4)) mismatch Accepts
        , both "sub-plutus-v3" (subbed (Runs PlutusV3)) (Refuses "UnsupportedScriptInSubTx")
-       , both "mint-plutus" minting Accepts
+       , both "mint-plutus" (minting v4) Accepts
+       , both "mint-plutus-fails-in-a-builtin" (minting (Divides PlutusV4)) mismatch
        ]
   where
     v3 = Runs PlutusV3
@@ -603,6 +605,7 @@ plutuses build pp network =
     languageOf = \case
       Runs l -> l
       Fails l -> l
+      Divides l -> l
       Native _ -> error "no language"
     spend l = with l id id
     with l change more =
@@ -627,9 +630,9 @@ plutuses build pp network =
       body
         & withdrawalsTxBodyL .~ Withdrawals (Map.singleton (account network alice) (Coin amount))
         & outputsTxBodyL .~ SSeq.singleton (out (9_000_000 + amount))
-    minting =
-      let assets = MultiAsset (Map.singleton (PolicyID (hashScript (scriptOf v4))) (Map.singleton asset 5))
-       in signed [alice] . scripting pp given {provided = [scriptOf v4], redeemed = [DijkstraMinting (AsIx 0)], used = [PlutusV4]} $
+    minting l =
+      let assets = MultiAsset (Map.singleton (PolicyID (hashScript (scriptOf l))) (Map.singleton asset 5))
+       in signed [alice] . scripting pp given {provided = [scriptOf l], redeemed = [DijkstraMinting (AsIx 0)], used = [languageOf l]} $
             paying network [funds 0] (Coin 0) (Coin 1_000_000)
               & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (MaryValue (Coin 9_000_000) assets))
               & mintTxBodyL .~ assets
@@ -737,6 +740,7 @@ pools pp network =
   , both "pool-wrong-network" (registering [] [(poolOf bob SNothing) {sppAccountAddress = account (if network == Testnet then Mainnet else Testnet) alice}]) (Refuses "WrongNetworkPOOL")
   , both "pool-again-with-a-key" (registering [] [poolOf bob SNothing, poolOf bob (SJust (blsKey 7 7))] & reduced) Accepts
   , both "sub-pool-with-a-key" (subRegistering (blsKey 7 7)) Accepts
+  , both "sub-proposal" subProposing Accepts
   , both "sub-pool-key-with-the-proof-of-another" (subRegistering (blsKey 7 8)) (Refuses "BlsKeyInvalidProofOfPossession")
   , let (submission', block') = flagged False (failing (blsKey 7 8)) in Case "failing-script-and-the-proof-of-another" submission' block' (Refuses "BlsKeyInvalidProofOfPossession") Accepts
   , let (submission', block') = forms (registering [] [poolOf bob (SJust (blsKey 7 7))]) in Case "pool-key-that-is-no-point" (spoilt submission') (spoilt block') Malformed Malformed
@@ -758,15 +762,16 @@ pools pp network =
     reduced tx = resigned [bob] (tx & bodyTxL . outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin (million - 1_000_000 - deposit)))))
     certified list change = resigned [bob, carol] (rich network 10 0 ((certsTxBodyL .~ SSeq.fromList list) . change))
     voting voter = votingProceduresTxBodyL .~ VotingProcedures (Map.singleton voter (Map.singleton (GovActionId (txIdTx (preparations network !! 1)) (GovActionIx 0)) (VotingProcedure VoteYes SNothing)))
-    subRegistering key =
-      rich network 10 deposit $
+    subRegistering key = richSub deposit (certsTxBodyL .~ SSeq.singleton (RegPoolTxCert (poolOf bob (SJust key))))
+    subProposing = richSub actionDeposit (proposalProceduresTxBodyL .~ OSet.singleton (info network actionDeposit alice))
+    richSub more change =
+      rich network 10 more $
         subTransactionsTxBodyL
           .~ OMap.singleton
-            ( signedSub [alice, bob] . mkBasicTx $
+            ( signedSub [alice, bob] . mkBasicTx . change $
                 mkBasicTxBody
                   & inputsTxBodyL .~ Set.singleton (funds 1)
                   & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
-                  & certsTxBodyL .~ SSeq.singleton (RegPoolTxCert (poolOf bob (SJust key)))
             )
     failing key =
       signed [alice, bob] . scripting pp given {provided = [scriptOf (Fails PlutusV4)], redeemed = [spending script], data' = [datum], used = [PlutusV4]} $
@@ -832,25 +837,37 @@ sizeOutputs pp network =
   where
     half = fromIntegral (pp ^. ppMaxRefScriptSizePerTxG) `div` (2 :: Int)
 
-sizes :: Network -> [Case]
-sizes network =
+sizes :: PParams E -> Network -> [Case]
+sizes pp network =
   [ both "reference-scripts-at-the-limit" (referring [60] [60]) Accepts
   , both "reference-scripts-over-the-limit" (referring [60] [61]) (Refuses "TxRefScriptsSizeTooBig")
+  , failing "reference-scripts-at-the-limit-and-a-script-fails" [60] (Refuses "ValidationTagMismatch") Accepts
+  , failing "reference-scripts-over-the-limit-and-a-script-fails" [61] (Refuses "TxRefScriptsSizeTooBig") (Refuses "TxRefScriptsSizeTooBig")
   ]
   where
+    referring top below = signed [alice] . mkBasicTx $ body top below
+    -- the same with a guard that fails, as the block says
+    failing n below s b =
+      let fails = scriptOf (Fails PlutusV4)
+          tx =
+            signed [alice] . scripting pp given {provided = [fails], redeemed = [DijkstraGuarding (AsIx 0)], used = [PlutusV4]} $
+              body [60] below
+                & collateralInputsTxBodyL .~ Set.singleton (funds 11)
+                & guardsTxBodyL .~ OSet.singleton (ScriptHashObj (hashScript fails))
+          (submission', block') = flagged False tx
+       in Case n submission' block' s b
     -- the sub-transaction refers to the second, so that the batch is counted whole
-    referring top below =
-      signed [alice] . mkBasicTx $
-        paying network [funds 10] (Coin (million - 20_000_000)) (Coin 20_000_000)
-          & referenceInputsTxBodyL .~ Set.fromList (map funds top)
-          & subTransactionsTxBodyL
-            .~ OMap.singleton
-              ( signedSub [alice] . mkBasicTx $
-                  mkBasicTxBody
-                    & inputsTxBodyL .~ Set.singleton (funds 1)
-                    & referenceInputsTxBodyL .~ Set.fromList (map funds below)
-                    & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
-              )
+    body top below =
+      paying network [funds 10] (Coin (million - 20_000_000)) (Coin 20_000_000)
+        & referenceInputsTxBodyL .~ Set.fromList (map funds top)
+        & subTransactionsTxBodyL
+          .~ OMap.singleton
+            ( signedSub [alice] . mkBasicTx $
+                mkBasicTxBody
+                  & inputsTxBodyL .~ Set.singleton (funds 1)
+                  & referenceInputsTxBodyL .~ Set.fromList (map funds below)
+                  & outputsTxBodyL .~ SSeq.singleton (mkBasicTxOut (keyAddress network bob) (inject (Coin 10_000_000)))
+            )
 
 -- | The entry's answer, or why it is not the one the case is for.
 checked :: Expect -> Answer -> Either String Value
@@ -945,7 +962,7 @@ main =
         (Right together, Right apart') | state together == state apart' -> pure ()
         _ -> die "two transactions of a block give another state than one after the other"
       recorded known globals slot prepared (cases build pp network)
-      recorded known globals slot (ticked (UTxO (common <> Map.fromList (sizeOutputs pp network)))) (sizes network)
+      recorded known globals slot (ticked (UTxO (common <> Map.fromList (sizeOutputs pp network)))) (sizes pp network)
     _ -> die "arguments: leios or 12.0, and the Byron, Shelley, Alonzo, Conway and Dijkstra genesis files"
   where
     byronGenesis = withObject "Byron genesis" $ \o ->

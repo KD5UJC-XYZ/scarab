@@ -14,7 +14,8 @@ docker build --build-arg BUILD=leios -t scarab-dijkstra-mempool-leios-deps:local
 docker build --build-arg BUILD=r12 -t scarab-dijkstra-mempool-r12-deps:local .
 ```
 
-An image holds the packages alone, about 11 GB. The harness is compiled and run from the checkout, without a network:
+An image holds the packages alone, about 11 GB. Cabal resolves them from the index states the project names, and `run.py` runs
+nothing in an image whose plan is not the recorded one (`cabal.project.freeze`). The harness is compiled and run from the checkout, without a network:
 
 ```sh
 python3 scripts/oracle/dijkstra-mempool/run.py leios            # compares with the fixture; 12.0 likewise

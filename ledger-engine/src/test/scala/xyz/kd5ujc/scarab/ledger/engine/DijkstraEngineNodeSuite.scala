@@ -9,6 +9,7 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.{MirrorClock, MirrorState, MirrorStep, Placement}
 import xyz.kd5ujc.scarab.ledger.{Block, PlutusReleases, PosixClock, Verdicts}
 import xyz.kd5ujc.scarab.ledger.EraDefaultReaders.*
+import xyz.kd5ujc.scarab.ledger.era.IsPhase2Valid
 import xyz.kd5ujc.scarab.ledger.rules.{EraNes, Globals, Hfc}
 import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
@@ -139,7 +140,7 @@ class DijkstraEngineNodeSuite extends FunSuite:
       LedgerEngine.submit(session, submitted),
       LedgerEngine.inBlock(session, held, TxIx.minBound)
     ).foreach {
-      case Right(TxVerdict.Accepted(next, _)) =>
+      case Right(TxVerdict.Accepted(next, IsPhase2Valid.Phase2Valid)) =>
         // the block's own rule records its announcement after its transactions
         val found = next.state(EngineEra.InDijkstra).getOrElse(fail("another era"))
         val announced =

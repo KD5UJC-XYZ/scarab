@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "measuredAt": "2027-01-01",
-  "scope": "What MEMPOOL answers on 217 submitted Dijkstra transactions and LEDGER on the same ones in a block, at the two builds whose node enters the era; no block, endorser block, header or node is run",
+  "scope": "What MEMPOOL answers on 221 submitted Dijkstra transactions and LEDGER on the same ones in a block, at the two builds whose node enters the era; no block, endorser block, header or node is run",
   "ledgerSourceCommit": "8261c3ff482d0c081d332144a2f8d90ddda480d1",
   "consensusSourceCommit": "ee9649b0d1e10ad522f925ea2f7ec4150e454e88",
   "sourceNote": "The two commits are the Leios build's. 12.0's packages are the released ones, by version in builds.",
-  "cases": 217,
+  "cases": 221,
   "compiler": "GHC 9.10.3",
   "builds": {
     "leios": {
@@ -27,7 +27,7 @@
       },
       "projectSha256": "d8382791730ea01b0bc35631eeba449406472f9dc2ebc34064aa1ef9e453596b",
       "freezeSha256": "ee534b32eb53721dd93ade8ba9400887da2976fdcecb082da3e112aaba4d54f0",
-      "casesSha256": "9bdb16026ebfa07a35e445fcd628758114a898dd55a26bd9e748f5af4832783c"
+      "casesSha256": "2b10c91c74cb162b7e9929cd224b1e1198141b77ba0be407a2df5a114d03ec13"
     },
     "12.0": {
       "sources": [],
@@ -43,9 +43,9 @@
       },
       "projectSha256": "55ce19f2d64d6b61d28ccb8a96ea529283b0f577b3c767c80c96c36ef2ef0b80",
       "freezeSha256": "3ef39e9b3cc5346fb416b4d283359d2dab9fd63cea26255d219231b9bbeb5b4f",
-      "casesSha256": "51ada7d8e473c44a35a5f1bb05860c7759f41d0ad6fad9bd459b3316c95ef927"
+      "casesSha256": "19d9facc28999be5a85289867ba09e9a3950d59c9b151ee76ac1d3dfa1931cf2"
     }
   },
-  "harnessSha256": "ef496b2e6a52b0d3e28929376a303ea9d6a74725cf24c6a3bc3fec663194465f",
-  "recorderSha256": "d6590b2d1d8f2566cff6d23d03f65c352020462bab9c810d827ff981985be1c9"
+  "harnessSha256": "cfeed481f2978620c77c6203a4c544b0171236b3b51b257aab1e6db88e5810f3",
+  "recorderSha256": "3f997d39fbaf0a5a7f82ef6940bc10a3d42d6513d6a885d1b4de32f8cb614211"
 }

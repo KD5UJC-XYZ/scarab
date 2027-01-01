@@ -264,8 +264,9 @@ object LedgerEngine:
       )
     )
 
-  /** MEMPOOL. A stored output that the era does not read is no answer only where LEDGER comes to
-    * read it: a transaction with every input of its top level spent is refused before.
+  /** MEMPOOL. Its guard, that an input of the top level is unspent, comes before any stored output
+    * is read, as in the reference (`Dijkstra/Rules/Mempool.hs:197-207`, cardano-ledger 8261c3ff and
+    * 89d02d31): one that the era does not read is no answer only where LEDGER comes to it.
     */
   private def dijkstraSubmitted(
       point: Point[Dijkstra],
@@ -273,16 +274,15 @@ object LedgerEngine:
   ): Either[NoVerdict, TxVerdict] =
     val context = point.context
     val state = point.state.es.ls
-    DijkstraMempoolRun
-      .utxoOf(state, tx)
-      .fold(
-        defect =>
-          if DijkstraMempool.allInputsAreSpent(state, tx) then
-            Right(
-              NonEmptyChain.one(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]()).asLeft
-            )
-          else Left(DijkstraRuleDefect.UtxoState(defect)),
-        utxo =>
+    if DijkstraMempool.allInputsAreSpent(state, tx) then
+      Refusal.dijkstraMempool(
+        NonEmptyChain.one(DijkstraMempoolPredFailure.AllInputsAreSpent[Dijkstra]())
+      )
+    else
+      DijkstraMempoolRun
+        .utxoOf(state, tx)
+        .leftMap(DijkstraRuleDefect.UtxoState(_))
+        .flatMap(utxo =>
           DijkstraMempoolRun.mempool(
             context.globals,
             DijkstraClosure
@@ -295,11 +295,11 @@ object LedgerEngine:
             context.verdicts,
             context.backend.decoder
           )
-      )
-      .fold(
-        Refusal.dijkstraDefect(tx.id, _),
-        _.fold(Refusal.dijkstraMempool, dijkstraAccepted(point, tx, _, _))
-      )
+        )
+        .fold(
+          Refusal.dijkstraDefect(tx.id, _),
+          _.fold(Refusal.dijkstraMempool, dijkstraAccepted(point, tx, _, _))
+        )
 
   /** LEDGER, on the transaction annotated against the state it is judged on. */
   private def dijkstraInBlock(

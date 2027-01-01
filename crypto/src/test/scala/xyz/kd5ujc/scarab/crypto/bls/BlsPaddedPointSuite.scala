@@ -62,6 +62,19 @@ class BlsPaddedPointSuite extends ScalaCheckSuite:
     }
   }
 
+  test("bytes that are no point are malformed, and a failure of the library is not") {
+    val none = Bytes.wrap(1.toByte +: Array.fill[Byte](191)(0))
+    assertEquals(
+      MinSig.deserializeG2(Operand.VerificationKey, none).map(_.is_inf()),
+      Left(BlsError.MalformedPoint(Operand.VerificationKey))
+    )
+    val broken = IllegalStateException("broken")
+    assertEquals(
+      MinSig.pointOf[P2_Affine](Operand.VerificationKey)(throw broken),
+      Left(BlsError.Backend(broken))
+    )
+  }
+
   test("the identity's compressed form, padded, is refused on both curves") {
     val (one, two) = (new P1().to_affine(), new P2().to_affine())
     assert(one.is_inf() && two.is_inf(), "the drawn identity is the identity")

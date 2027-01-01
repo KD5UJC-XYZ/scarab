@@ -120,6 +120,15 @@ enum SessionError extends WordedError:
     */
   case HistoryBound(slot: BigInt, epoch: BigInt)
 
+  /** The start or the end of an era of the history has a number of its next Peras round below 0 or
+    * past 64 bits, which the reference's `Word64` cannot hold (`PerasRoundNo`,
+    * `Peras/Types.hs:72-76`, ouroboros-consensus ea09ca5b).
+    */
+  case PerasRound(round: BigInt)
+
+  /** An era of the history has Peras rounds of no slots, or of a length past 64 bits. */
+  case PerasRoundLength(slots: BigInt)
+
   /** The slot is in the Byron prefix of the geometry, where no era of the engine's is; before the
     * chain is known to enter Shelley ([[xyz.kd5ujc.scarab.ledger.ByronSpan]]), every slot is.
     */
@@ -185,7 +194,10 @@ enum SessionError extends WordedError:
         s"$inHistory"
     case HistoryBound(slot, epoch) =>
       s"the era history has a bound outside 64 bits: slot $slot, epoch $epoch"
-    case InByron(slot) => s"slot ${slot.toBigInt} is a Byron slot by the epoch geometry"
+    case PerasRound(round) =>
+      s"the era history has a bound whose next Peras round is outside 64 bits: $round"
+    case PerasRoundLength(slots) => s"the era history has Peras rounds of $slots slots"
+    case InByron(slot)           => s"slot ${slot.toBigInt} is a Byron slot by the epoch geometry"
     case HistoryEnd(start, end) =>
       s"an era of the history starts at slot ${start.slot} of epoch ${start.epoch}, and its end at " +
         s"slot ${end.slot} of epoch ${end.epoch} is not one its parameters give"
@@ -340,10 +352,22 @@ object Session:
   private def outside64(n: BigInt): Boolean = n < 0 || n > Word64.max.toBigInt
 
   private def bounded(era: Horizon.Era): Either[SessionError, Unit] =
-    (era.start +: era.end.toVector)
-      .find(edge => outside64(edge.slot) || outside64(edge.epoch))
-      .map(edge => SessionError.HistoryBound(edge.slot, edge.epoch))
-      .toLeft(())
+    val edges = era.start +: era.end.toVector
+    for
+      _ <- edges
+        .find(edge => outside64(edge.slot) || outside64(edge.epoch))
+        .map(edge => SessionError.HistoryBound(edge.slot, edge.epoch))
+        .toLeft(())
+      _ <- edges
+        .map(_.nextPerasRound)
+        .find(outside64)
+        .map(SessionError.PerasRound(_))
+        .toLeft(())
+      _ <- era.params.perasRoundLength
+        .find(slots => slots == 0 || outside64(slots))
+        .map(SessionError.PerasRoundLength(_))
+        .toLeft(())
+    yield ()
 
   /** `invariantSummary` (`HardFork/History/Summary.hs:451-498`, ouroboros-consensus 82ecba32), with
     * the number of each bound's next Peras round, and with one difference: an era may end where it
