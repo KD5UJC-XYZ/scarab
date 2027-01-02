@@ -83,12 +83,7 @@ object Signatures:
       message: Bytes,
       signature: Bytes
   ): Either[Failure, Boolean] =
-    provider {
-      val signer = new MLDSASigner()
-      signer.init(false, new MLDSAPublicKeyParameters(parameters, key.toArray))
-      message.withRange((array, offset, size) => signer.update(array, offset, size))
-      signer.verifySignature(signature.toArray)
-    }
+    provider(mlDsaVerdict(parameters, key, message, signature))
 
   /** `slhdsaScheme.Verify` (`sign.go:191-197`), with no context. */
   private def slhDsaSha2128s(
@@ -96,12 +91,51 @@ object Signatures:
       message: Bytes,
       signature: Bytes
   ): Either[Failure, Boolean] =
-    provider {
+    provider(verifySlhDsaSha2128s(key, message, signature))
+
+  /** Pure ML-DSA-44 with an empty context on a key and a signature of the parameter set's sizes, as
+    * the CIP-0206 builtins verify them (plutigo 5a9a468 `cek/pq_signature.go:64-77`, Go's
+    * `crypto/mldsa` with nil options); an exception Bouncy Castle throws is kept, not a "no".
+    */
+  def verifyMlDsa44(key: Bytes, message: Bytes, signature: Bytes): Either[Throwable, Boolean] =
+    mlDsaVerdict(MLDSAParameters.ml_dsa_44, key, message, signature)
+
+  /** [[verifyMlDsa44]] for ML-DSA-65. */
+  def verifyMlDsa65(key: Bytes, message: Bytes, signature: Bytes): Either[Throwable, Boolean] =
+    mlDsaVerdict(MLDSAParameters.ml_dsa_65, key, message, signature)
+
+  /** [[verifyMlDsa44]] for ML-DSA-87. */
+  def verifyMlDsa87(key: Bytes, message: Bytes, signature: Bytes): Either[Throwable, Boolean] =
+    mlDsaVerdict(MLDSAParameters.ml_dsa_87, key, message, signature)
+
+  /** Pure SLH-DSA-SHA2-128s with an empty context on a key of 32 bytes and a signature of 7,856, as
+    * the CIP-0206 builtins verify them (plutigo 5a9a468 `cek/pq_signature.go:79-85`, circl's
+    * `slhdsa.Verify` with a nil context); an exception Bouncy Castle throws is kept.
+    */
+  def verifySlhDsaSha2128s(
+      key: Bytes,
+      message: Bytes,
+      signature: Bytes
+  ): Either[Throwable, Boolean] =
+    Either.catchNonFatal {
       val signer = new SLHDSASigner()
       signer.init(false, new SLHDSAPublicKeyParameters(SLHDSAParameters.sha2_128s, key.toArray))
       signer.verifySignature(message.toArray, signature.toArray)
     }
 
+  private def mlDsaVerdict(
+      parameters: MLDSAParameters,
+      key: Bytes,
+      message: Bytes,
+      signature: Bytes
+  ): Either[Throwable, Boolean] =
+    Either.catchNonFatal {
+      val signer = new MLDSASigner()
+      signer.init(false, new MLDSAPublicKeyParameters(parameters, key.toArray))
+      message.withRange((array, offset, size) => signer.update(array, offset, size))
+      signer.verifySignature(signature.toArray)
+    }
+
   /** A verdict of Bouncy Castle; an exception it throws is the library's failure, not a "no". */
-  private def provider(verdict: => Boolean): Either[Failure, Boolean] =
-    Either.catchNonFatal(verdict).leftMap(Failure.Defect(_))
+  private def provider(verdict: Either[Throwable, Boolean]): Either[Failure, Boolean] =
+    verdict.leftMap(Failure.Defect(_))
