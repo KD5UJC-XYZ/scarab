@@ -77,6 +77,19 @@ randomised, as Dingo signs, so two runs differ in those bytes and agree in every
 Read by `FnDsaVotesSuite` (crypto). To run the generator, copy it into `ledger/leios` of a checkout of Dingo at
 that commit and run `FNDSA_VECTORS_OUT=vectors.json go test -run TestEmitFnDsaVectors ./ledger/leios/` there.
 
+`dingo-fndsa-votes/pool-registration.json` (6,006 bytes, SHA-256
+`93642155fe98d88fb6cd82190376fa53f5dfbb4eec506aaf0216b993d151e5eb`) is the output of
+`dingo-fndsa-votes/pool-rule/zz_pq_pool_key_test.go`, an original Apache-2.0 Go test of this repository, run with
+Go 1.27.5 as a test of package `ledger/dijkstra` of blinklabs-io/gouroboros at `bf8e77665412` (Apache-2.0), the
+version Dingo 679bebd builds with. It holds a Dijkstra pool registration certificate whose `leiosKey` is the first
+registration of `vectors.json` (an FN-DSA-512 key of a public seed and its proof), as gouroboros writes it, the
+same certificate without a key, and the verdicts of gouroboros's POOL rule (`UtxoValidatePoolCertificates`) on
+it in a transaction and in a sub-transaction. It is deterministic and holds no secret.
+
+Read by `DingoFnDsaPoolRegistrationSuite` (ledger). To run the generator, copy it into `ledger/dijkstra` of a
+checkout of gouroboros at that commit and run `PQ_VECTORS=vectors.json PQ_POOL_OUT=pool-registration.json go test
+-run TestZzPqPoolRegistration ./ledger/dijkstra/` there.
+
 ## A block and a transaction of Dingo's post-quantum devnet
 
 `dingo/block-slot-75.cbor` and `dingo/tx.cbor` were produced by a local devnet of blinklabs-io/dingo at
