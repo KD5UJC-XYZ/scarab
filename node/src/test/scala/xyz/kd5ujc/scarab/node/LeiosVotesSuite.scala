@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
-
 import cats.effect.{IO, Ref}
 import cats.mtl.Handle
 import cats.syntax.all.*

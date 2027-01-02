@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.ledger.state.LeiosSeating
-
 import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds}
 import cats.effect.{IO, Ref}
 import cats.effect.std.AtomicCell

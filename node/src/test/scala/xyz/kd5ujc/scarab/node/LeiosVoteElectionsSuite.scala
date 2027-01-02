@@ -3,7 +3,6 @@ package xyz.kd5ujc.scarab.node
 
 import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
 import xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys
-
 import cats.Id
 import cats.effect.IO
 import cats.effect.testkit.TestControl

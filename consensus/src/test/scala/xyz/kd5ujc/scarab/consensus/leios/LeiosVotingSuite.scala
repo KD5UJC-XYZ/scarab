@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.consensus.leios
 
 import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
-
 import cats.data.NonEmptyVector
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen

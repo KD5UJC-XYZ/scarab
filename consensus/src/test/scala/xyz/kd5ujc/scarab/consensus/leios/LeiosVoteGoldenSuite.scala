@@ -2,7 +2,6 @@
 package xyz.kd5ujc.scarab.consensus.leios
 
 import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
-
 import java.nio.file.Files
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.bls.{
