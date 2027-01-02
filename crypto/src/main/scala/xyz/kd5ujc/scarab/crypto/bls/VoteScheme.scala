@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.crypto.bls
 
+import cats.{Eq, Show}
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.pq.{PqAlgorithm, PqKind, PqObject}
 
@@ -32,6 +33,12 @@ object FnDsaVoteKey:
   extension (k: FnDsaVoteKey)
     /** The object's bytes, as registered and as verification reads them. */
     def bytes: Bytes = k.encoded
+
+  /** Two keys are one when their objects' bytes are. */
+  given Eq[FnDsaVoteKey] = Eq.instance((a, b) => a.encoded.equals(b.encoded))
+
+  /** A key renders as its object's bytes in hex. */
+  given Show[FnDsaVoteKey] = Show.show(_.encoded.hex)
 
 /** The signature of a vote as the wire carries it: 48 bytes of a BLS12-381 point, or a CIP-0206
   * signature object, as gouroboros bf8e7766 decodes a vote's signature (`ValidateLeiosSignature`,

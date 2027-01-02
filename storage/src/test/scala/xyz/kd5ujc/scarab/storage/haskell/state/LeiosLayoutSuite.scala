@@ -232,6 +232,90 @@ class LeiosLayoutSuite extends ScalaCheckSuite:
     assertEquals(read(LeiosStateCodecs.blsKey(using v12), chunked), Right(key))
   }
 
+  test(
+    "a registered BLS key is written as before the FN-DSA-512 key had its place, byte for byte"
+  ) {
+    val key = LeiosGen.keys.head.key
+    val state = BlsKeyState.bls(key, EpochNo.fromUnsigned(7L))
+    // `[key, epoch]`, the key a definite byte string of 192 bytes: the bytes every state written
+    // before this change holds, which the state files of `fixtures/leios` read back byte for byte
+    val written = bytesOf { w =>
+      w.arrayHead(2); w.bytes(key); w.uint(BigInt(7))
+    }
+    assertEquals(hex("82 58 c0") ++ key ++ hex("07"), written)
+    assertEquals(LeiosStateCodecs.blsKeyState.encodeUnchecked(state), written)
+    assertEquals(readOk(LeiosStateCodecs.blsKeyState, written), state)
+  }
+
+  test("an FN-DSA-512 key is a byte string of its object, read back as the key it is") {
+    val key = LeiosGen.fnDsaKeys.head
+    val state = BlsKeyState(PoolVoteKey.FnDsa512(key), EpochNo.fromUnsigned(0L))
+    val written = LeiosStateCodecs.blsKeyState.encodeUnchecked(state)
+    // the object of 901 bytes, a definite byte string (`59 0385`), then the epoch
+    assertEquals(key.bytes.size, 901)
+    assertEquals(written, hex("82 59 0385") ++ key.bytes ++ hex("00"))
+    assertEquals(readOk(LeiosStateCodecs.blsKeyState, written), state)
+    // a chunked one, as a chunked BLS key, from version 12 only
+    val chunked = bytesOf { w =>
+      w.arrayHead(2)
+      w.raw(Bytes.wrap(Array(0x5f.toByte)))
+      w.bytes(key.bytes.take(400)); w.bytes(key.bytes.drop(400))
+      w.raw(Bytes.wrap(Array(0xff.toByte)))
+      w.uint(BigInt(0))
+    }
+    assert(failure(LeiosStateCodecs.blsKeyState, chunked).kind.isInstanceOf[Kind.TypeMismatch])
+    val v12 = Versions.eraLow(ShelleyBasedEra.SDijkstra)
+    assertEquals(read(LeiosStateCodecs.blsKeyState(using v12), chunked), Right(state))
+  }
+
+  test("bytes that are neither key are refused as a BLS key's were") {
+    def keyOf(b: Bytes) = bytesOf { w =>
+      w.arrayHead(2); w.bytes(b); w.uint(BigInt(1))
+    }
+    // of another size: the BLS reading's size refusal, as before
+    val short = failure(LeiosStateCodecs.blsKeyState, keyOf(Bytes.wrap(new Array[Byte](100))))
+    assertEquals(short.kind, Kind.BadSize("192", 100L))
+    // an object of another kind or scheme: a signature object of Dingo's, an ML-DSA-44 key
+    val notKeys = xyz.kd5ujc.scarab.crypto.bls.DingoFnDsaVoteVectors.registrations
+      .map(_.proof)
+      .take(1) ++ xyz.kd5ujc.scarab.crypto.bls.DingoFnDsaVoteVectors.keyCases
+      .filter(_.name.startsWith("ML-DSA-44"))
+      .map(_.publicKey)
+    assertEquals(notKeys.size, 2)
+    notKeys.foreach(b =>
+      assert(
+        failure(LeiosStateCodecs.blsKeyState, keyOf(b)).kind.isInstanceOf[Kind.BadSize],
+        s"not refused: ${b.size} bytes"
+      )
+    )
+    // 192 bytes are a BLS key whatever they hold, and refused if they are no point
+    failure(LeiosStateCodecs.blsKeyState, keyOf(Bytes.wrap(new Array[Byte](192)))).kind match
+      case Kind.Domain(_: xyz.kd5ujc.scarab.ledger.LedgerDecodeError.LeiosCertificate) => ()
+      case other => fail(s"not refused as a BLS point: $other")
+  }
+
+  test("a pool holding an FN-DSA-512 key is written and read back, and holds no BLS key hash") {
+    val fnDsa = PoolBlsKey.Leios(
+      Some(BlsKeyState(PoolVoteKey.FnDsa512(LeiosGen.fnDsaKeys.head), EpochNo.fromUnsigned(0L)))
+    )
+    val pool = LeiosGen.stakePoolState.sample.getOrElse(fail("no sample")).copy(blsKey = fnDsa)
+    val written = LeiosStateCodecs.stakePoolState.encodeUnchecked(pool)
+    assertEquals(readOk(LeiosStateCodecs.stakePoolState, written), pool)
+    val id = KeyHash
+      .fromBytes[StakePool](Bytes.wrap(new Array[Byte](28)))
+      .fold(e => fail(e.toString), identity)
+    val ps = PState.populateBlsKeyHashes(
+      PState(
+        Sorted.empty,
+        Sorted.map(List(id -> pool)),
+        Sorted.empty,
+        Sorted.empty,
+        Sorted.emptySet
+      )
+    )
+    assertEquals(ps.blsKeyHashes, Sorted.emptySet[BlsVerKeyHash])
+  }
+
   private def indefiniteAt(n: Node, path: List[Int]): Bytes = bytesOf { w =>
     val xs = items(n)
     path match

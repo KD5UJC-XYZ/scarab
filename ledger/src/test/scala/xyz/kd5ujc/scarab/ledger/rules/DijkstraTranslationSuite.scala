@@ -192,7 +192,7 @@ class DijkstraTranslationSuite extends FunSuite:
       stakePools = ps.stakePools.transform((id, s) =>
         s.copy(blsKey =
           PoolBlsKey.Leios(
-            Option.when(id == pool(0))(BlsKeyState(key(1).key, ok(EpochNo.fromBigInt(5))))
+            Option.when(id == pool(0))(BlsKeyState.bls(key(1).key, ok(EpochNo.fromBigInt(5))))
           )
         )
       ),

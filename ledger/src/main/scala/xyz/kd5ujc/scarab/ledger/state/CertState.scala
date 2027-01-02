@@ -146,11 +146,11 @@ object PState:
     * (`spsBlsKey`) and of each re-registration's future ones (`sppBlsKey`), aged-out keys included.
     * Dijkstra's translation and genesis apply it ([[xyz.kd5ujc.scarab.ledger.rules.Translate]],
     * [[xyz.kd5ujc.scarab.ledger.rules.GenesisStart]]). A pool or parameters of the 11.1 layout hold
-    * no key.
+    * no key, and an FN-DSA-512 key ([[PoolVoteKey]]) is no BLS key.
     */
   def populateBlsKeyHashes(ps: PState): PState =
     val active = ps.stakePools.valuesIterator.flatMap(_.blsKey match
-      case PoolBlsKey.Leios(key) => key.map(s => BlsKey.hashKey(s.key))
+      case PoolBlsKey.Leios(key) => key.flatMap(_.key.bls).map(BlsKey.hashKey)
       case PoolBlsKey.Node11_1   => None)
     val future = ps.future.valuesIterator.flatMap(_.blsKey match
       case PoolParamsBlsKey.Leios(key) => key.map(BlsKey.hash)

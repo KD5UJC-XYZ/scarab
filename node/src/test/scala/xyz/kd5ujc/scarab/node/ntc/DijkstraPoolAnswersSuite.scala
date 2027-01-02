@@ -171,7 +171,7 @@ class DijkstraPoolAnswersSuite extends FunSuite:
   ) {
     // `sppBlsKey = SNothing` (`State/StakePool.hs:363`, cardano-ledger cf400247): the state keeps
     // no proof of possession to give back
-    val registered = PoolBlsKey.Leios(Some(BlsKeyState(key.key, EpochNo.fromUnsigned(3))))
+    val registered = PoolBlsKey.Leios(Some(BlsKeyState.bls(key.key, EpochNo.fromUnsigned(3))))
     assertEquals(params(registered).hex, "89581c" + a + "5820" + vrfHex + rest)
   }
 

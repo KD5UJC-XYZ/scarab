@@ -191,7 +191,7 @@ class DijkstraEpochPoolUpdateSuite extends FunSuite:
     // `mkStakePoolState (succ e)`, `Dijkstra/Rules/PoolUpdate.hs:76-88`, cardano-ledger df9c5805
     assertEquals(
       pState(b1).stakePools(poolId(1)).blsKey,
-      PoolBlsKey.Leios(Some(BlsKeyState(newBlsKey.key, e3)))
+      PoolBlsKey.Leios(Some(BlsKeyState.bls(newBlsKey.key, e3)))
     )
   }
 

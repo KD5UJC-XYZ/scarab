@@ -44,7 +44,7 @@ object DijkstraPoolReap:
     }.toVector
 
   private def activeBls(s: StakePoolState): Option[BlsVerKeyHash] = s.blsKey match
-    case PoolBlsKey.Leios(key) => key.map(k => BlsKey.hashKey(k.key))
+    case PoolBlsKey.Leios(key) => key.flatMap(_.key.bls).map(BlsKey.hashKey)
     case PoolBlsKey.Node11_1   => None
 
   private def futureBls(p: StakePoolParams): Option[BlsVerKeyHash] = p.blsKey match

@@ -116,7 +116,7 @@ class LeiosVoteKeysSuite extends FunSuite:
     )
 
   private val blsRegistered =
-    PoolBlsKey.Leios(Some(BlsKeyState(Bytes.wrap(new Array[Byte](96)), epoch)))
+    PoolBlsKey.Leios(Some(BlsKeyState.bls(Bytes.wrap(new Array[Byte](96)), epoch)))
 
   /** Pool 1 of stake 1 and pool 2 of stake 3 with genesis keys, pool 3 of stake 2 with a BLS key.
     */

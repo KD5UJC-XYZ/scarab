@@ -168,7 +168,7 @@ class DijkstraCertsSuite extends FunSuite:
       case Right((ps, events)) =>
         assertEquals(
           ps.stakePools.get(p.id).map(_.blsKey),
-          Some(PoolBlsKey.Leios(Some(BlsKeyState(devnetKey.key, epoch5))))
+          Some(PoolBlsKey.Leios(Some(BlsKeyState.bls(devnetKey.key, epoch5))))
         )
         assertEquals(events.toVector, Vector(PoolEvent.RegisterPool[Dijkstra](p.id)))
         assertEquals(ps.vrfKeyHashes.get(p.vrf).map(n => Word64.toBigInt(n.value)), Some(BigInt(1)))
@@ -470,7 +470,7 @@ class DijkstraCertsSuite extends FunSuite:
           p.id -> ok(
             Convert.poolState(
               p,
-              PoolBlsKey.Leios(Some(BlsKeyState(votingKey(7).key, epoch5))),
+              PoolBlsKey.Leios(Some(BlsKeyState.bls(votingKey(7).key, epoch5))),
               CompactCoin.fromUnsigned(5L),
               Sorted.emptySet[Credential[Staking]]
             )

@@ -5,7 +5,7 @@ import cats.syntax.either.*
 import cats.syntax.traverse.*
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational, Value}
-import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
+import xyz.kd5ujc.scarab.crypto.bls.{BlsError, FnDsaVoteKey, ProofOfPossession, VerificationKey}
 import xyz.kd5ujc.scarab.ledger.{DecoderVersion, LedgerDecodeError, PoolParams, PoolRelays}
 import xyz.kd5ujc.scarab.ledger.rules.Convert
 import xyz.kd5ujc.scarab.ledger.state.*
@@ -145,11 +145,35 @@ trait CertStateCodecs extends NodeTypeCodecs:
       )
     )
 
+  /** The verification key of a registered voting key ([[PoolVoteKey]]): a byte string of a BLS
+    * key's size read as [[blsVerificationKey]] reads it, the reference's; of any other size an
+    * FN-DSA-512 public key object ([[FnDsaVoteKey.fromBytes]]), which no reference writes: the key
+    * a genesis pool of Dingo's post-quantum prototype registers on a network of FN-DSA-512 votes
+    * (dingo 679bebd `ledger/genesis_set.go:137-142`). Bytes that are neither are refused as the BLS
+    * reading refuses them, so a state that holds BLS keys only reads as it did. Each is written as
+    * its bytes, definite.
+    */
+  def poolVoteKey(using v: ProtVer): Codec[PoolVoteKey] = new Codec[PoolVoteKey]:
+    private val bls = blsVerificationKey
+    private def fnDsa(n: Node): Option[PoolVoteKey] = n.value match
+      case Value.ByteString(b)
+          if b.size != VerificationKey.size && (v.atLeast(12) || !n.isIndefinite) =>
+        FnDsaVoteKey.fromBytes(b).map(PoolVoteKey.FnDsa512(_))
+      case _ => None
+    def decode(n: Node): Decoded[PoolVoteKey] =
+      fnDsa(n).fold(bls.decode(n).map(PoolVoteKey.Bls(_)))(Right(_))
+    def encode(a: PoolVoteKey, out: Writer): Unit = a match
+      case PoolVoteKey.Bls(key)      => bls.encode(key, out)
+      case PoolVoteKey.FnDsa512(key) => out.bytes(key.bytes)
+    override def check(a: PoolVoteKey): Option[ConstraintViolation] = a match
+      case PoolVoteKey.Bls(key)    => bls.check(key)
+      case PoolVoteKey.FnDsa512(_) => None
+
   /** `BlsKeyState` (cardano-ledger cf400247 `State/StakePool.hs:605-617`): `[verification key,
-    * registration epoch]`, the key alone (ledger#6226).
+    * registration epoch]`, the key alone (ledger#6226), of either scheme ([[poolVoteKey]]).
     */
   given blsKeyState(using ProtVer): Codec[BlsKeyState] =
-    Record.of[BlsKeyState]((blsVerificationKey, epochNo))
+    Record.of[BlsKeyState]((poolVoteKey, epochNo))
 
   /** The voting key of a pool in the Leios layout, `StrictMaybe BlsKeyState` (`spsBlsKey`,
     * `spssBlsKey`); a value of the 11.1 layout is not written.

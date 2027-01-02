@@ -148,7 +148,7 @@ class LeiosCommitteeReferenceSuite extends FunSuite:
     val epoch = EpochNo.fromUnsigned(7L)
     val pool = LeiosGen.stakePoolSnapShot
       .pureApply(org.scalacheck.Gen.Parameters.default, org.scalacheck.rng.Seed(1573L))
-      .copy(blsKey = PoolBlsKey.Leios(Some(BlsKeyState(held, epoch))))
+      .copy(blsKey = PoolBlsKey.Leios(Some(BlsKeyState.bls(held, epoch))))
     val id = KeyHash
       .fromBytes[StakePool](Bytes.fromArray(Array.fill[Byte](28)(2)))
       .fold(e => fail(e.toString), identity)

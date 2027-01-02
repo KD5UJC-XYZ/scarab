@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.storage.haskell.state
 import java.nio.file.{Files, Path}
 import org.scalacheck.{Arbitrary, Gen}
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.bls.{DingoFnDsaVoteVectors, FnDsaVoteKey}
 import xyz.kd5ujc.scarab.consensus.state.{StateGen as _, *}
 import xyz.kd5ujc.scarab.consensus.state.StateGen as ConsensusGen
 import xyz.kd5ujc.scarab.consensus.state.StateGen.given
@@ -14,7 +15,8 @@ import xyz.kd5ujc.scarab.protocol.{Era, StateLayout}
 
 /** Values in the layout of the Leios build (#826): the generators of the 11.1 layout's values with
   * their layout parts replaced by Leios ones. The voting keys are valid BLS12-381 MinSig points,
-  * the three pools' keys of the Leios proto-devnet (`fixtures/leios/bls/devnet-pools.tsv`).
+  * the three pools' keys of the Leios proto-devnet (`fixtures/leios/bls/devnet-pools.tsv`), and a
+  * pool's registered key is now and then an FN-DSA-512 one of Dingo's post-quantum prototype.
   */
 object LeiosGen:
   private def arb[A: Arbitrary]: Gen[A] = Arbitrary.arbitrary[A]
@@ -42,8 +44,21 @@ object LeiosGen:
       }
       .toVector
 
+  /** FN-DSA-512 voting keys as a genesis of Dingo's post-quantum prototype registers them with its
+    * pools: the public keys of Dingo's vectors (`fixtures/pq/dingo-fndsa-votes`).
+    */
+  val fnDsaKeys: Vector[FnDsaVoteKey] =
+    DingoFnDsaVoteVectors.registrations.toVector.flatMap(r => FnDsaVoteKey.fromBytes(r.publicKey))
+
+  /** A pool's registered verification key: a BLS one, or, less often, an FN-DSA-512 one. */
+  val poolVoteKey: Gen[PoolVoteKey] =
+    Gen.frequency(
+      3 -> Gen.oneOf(keys).map(k => PoolVoteKey.Bls(k.key)),
+      1 -> Gen.oneOf(fnDsaKeys).map(PoolVoteKey.FnDsa512(_))
+    )
+
   val blsKeyState: Gen[BlsKeyState] =
-    Gen.zip(Gen.oneOf(keys), arb[EpochNo]).map((k, e) => BlsKeyState(k.key, e))
+    Gen.zip(poolVoteKey, arb[EpochNo]).map(BlsKeyState(_, _))
 
   val poolBlsKey: Gen[PoolBlsKey] = Gen.option(blsKeyState).map(PoolBlsKey.Leios(_))
 

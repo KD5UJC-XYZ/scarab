@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.state
 
-import cats.{Eq, Show}
+import cats.{Eq, Order, Show}
 import cats.derived.*
 import cats.syntax.eq.*
 import monocle.{Focus, Lens}
 import scala.collection.immutable.{SortedMap, SortedSet}
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.Blake2b
+import xyz.kd5ujc.scarab.crypto.bls.FnDsaVoteKey
 import xyz.kd5ujc.scarab.protocol.{LayoutPart, StateLayout}
 
 // The stake snapshots of the epoch state (mark, set, go) and the pool distribution derived from
@@ -74,14 +75,46 @@ object BlsKey:
     */
   def hashKey(key: Bytes): BlsVerKeyHash = BlsVerKeyHash.ofDigest(Blake2b.hash256.hash(key))
 
-/** `BlsKeyState` (cardano-ledger cf400247 `State/StakePool.hs:593-617`): a registered voting key,
-  * its verification key alone (`LeiosVerificationKey ProvenPossession`, uncompressed, 192 bytes:
-  * the proof of possession was checked at registration and is not kept, ledger#6226), and the epoch
-  * its registration took effect in.
+/** The verification key of a registered voting key ([[BlsKeyState]]), by the scheme it is of: a
+  * BLS12-381 MinSig key, uncompressed (192 bytes, `LeiosVerificationKey ProvenPossession`), the
+  * reference's; or an FN-DSA-512 public key object, which no reference has: the key Dingo's
+  * post-quantum prototype registers with a genesis pool on a network whose genesis chooses
+  * FN-DSA-512 votes (dingo 679bebd `ledger/genesis_set.go:137-142`, the key and its registration
+  * epoch kept with the pool, `database/models/pool.go:41-50`), its proof checked when the genesis
+  * is read.
   */
-final case class BlsKeyState(key: Bytes, registeredIn: EpochNo) derives Eq, Show, Diff
+enum PoolVoteKey derives Eq, Show, Diff:
+  case Bls(key: Bytes)
+  case FnDsa512(key: FnDsaVoteKey)
+
+  /** The key if it is a BLS one. */
+  def bls: Option[Bytes] = this match
+    case Bls(key)    => Some(key)
+    case FnDsa512(_) => None
+
+  /** The key if it is an FN-DSA-512 one. */
+  def fnDsa512: Option[FnDsaVoteKey] = this match
+    case Bls(_)        => None
+    case FnDsa512(key) => Some(key)
+
+/** `BlsKeyState` (cardano-ledger cf400247 `State/StakePool.hs:593-617`): a registered voting key,
+  * its verification key alone (the proof of possession was checked at registration and is not kept,
+  * ledger#6226), and the epoch its registration took effect in. The key is a BLS one on every
+  * network but those of FN-DSA-512 votes ([[PoolVoteKey]]).
+  */
+final case class BlsKeyState(key: PoolVoteKey, registeredIn: EpochNo) derives Eq, Show, Diff:
+  /** Whether the key is honoured by the committee of `epoch` when keys are honoured for `maxKeyAge`
+    * epochs: `epoch < registeredIn + maxKeyAge`, both `Word64`, the sum wrapping (`honouredKey`,
+    * cardano-ledger cf400247 `State/Leios.hs:116-120`; for an FN-DSA-512 key `committeeEpoch -
+    * registered < maxKeyAge`, dingo 679bebd `ledger/view.go:3274-3330`).
+    */
+  def honouredAt(epoch: EpochNo, maxKeyAge: EpochInterval): Boolean =
+    Order[EpochNo].lt(epoch, registeredIn.addInterval(maxKeyAge))
 
 object BlsKeyState:
+  /** The state of the BLS key `key` registered at `epoch`. */
+  def bls(key: Bytes, epoch: EpochNo): BlsKeyState = BlsKeyState(PoolVoteKey.Bls(key), epoch)
+
   /** `registerBlsKey` of `mkStakePoolState epoch current` (cardano-ledger cf400247
     * `State/StakePool.hs:314-348`): the state of `key` registered at `epoch` for a pool that holds
     * `current`. A pool that already holds the key's public key keeps the epoch it was first
@@ -89,7 +122,7 @@ object BlsKeyState:
     * dropped (`unsafeProveLeiosVerificationKey`).
     */
   def register(epoch: EpochNo, current: Option[BlsKeyState])(key: BlsKey): BlsKeyState =
-    current.filter(_.key === key.key).getOrElse(BlsKeyState(key.key, epoch))
+    current.filter(_.key === PoolVoteKey.Bls(key.key)).getOrElse(bls(key.key, epoch))
 
 /** The voting key of a pool, in its state and in a stake snapshot, by layout: the 11.1 layout has
   * no such field; the Leios layout has `spsBlsKey` /`spssBlsKey`, a `StrictMaybe BlsKeyState`,
@@ -271,7 +304,7 @@ object PoolDistr:
         case (id, p) if !p.numDelegators.isZero =>
           val key = p.blsKey match
             case PoolBlsKey.Node11_1 => None
-            case PoolBlsKey.Leios(k) => k.map(_.key)
+            case PoolBlsKey.Leios(k) => k.flatMap(_.key.bls)
           id -> IndividualPoolStake(p.stakeRatio, p.stake, p.vrf, key)
       }),
       snapshot.totalActiveStake

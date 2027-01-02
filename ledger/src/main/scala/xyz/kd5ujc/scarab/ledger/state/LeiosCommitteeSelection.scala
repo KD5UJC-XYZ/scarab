@@ -204,7 +204,10 @@ object LeiosCommitteeSelection:
   ): Either[LeiosCommitteeError, LeiosSeat] =
     honoured(epoch, maxKeyAge, pool, p.blsKey).map(LeiosSeat(p.stakeRatio, _))
 
-  /** `honouredKey` (`State/Leios.hs:116-120`, cardano-ledger cf400247). */
+  /** `honouredKey` (`State/Leios.hs:116-120`, cardano-ledger cf400247). A seat holds a BLS key
+    * only: an FN-DSA-512 key seats its pool keyless here, and its committee's seats find it
+    * ([[LeiosVoteKeys.seatKeys]]).
+    */
   private def honoured(
       epoch: EpochNo,
       maxKeyAge: EpochInterval,
@@ -213,8 +216,4 @@ object LeiosCommitteeSelection:
   ): Either[LeiosCommitteeError, Option[Bytes]] = key match
     case PoolBlsKey.Node11_1 => Left(LeiosCommitteeError.LayoutMismatch(pool))
     case PoolBlsKey.Leios(state) =>
-      Right(
-        state
-          .filter(s => Order[EpochNo].lt(epoch, s.registeredIn.addInterval(maxKeyAge)))
-          .map(_.key)
-      )
+      Right(state.filter(_.honouredAt(epoch, maxKeyAge)).flatMap(_.key.bls))

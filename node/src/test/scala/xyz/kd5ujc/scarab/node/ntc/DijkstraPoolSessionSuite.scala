@@ -183,7 +183,10 @@ class DijkstraPoolSessionSuite extends FunSuite:
       .getOrElse(fail("missing pool1 key"))
     val vrf = VRFVerKeyHash.fromBytes(hex("03" * 32)).fold(e => fail(e.toString), identity)
     val keyed =
-      pool.copy(vrf = vrf, blsKey = PoolBlsKey.Leios(Some(BlsKeyState(hex(key), original.epoch))))
+      pool.copy(
+        vrf = vrf,
+        blsKey = PoolBlsKey.Leios(Some(BlsKeyState.bls(hex(key), original.epoch)))
+      )
     val cert = ls.cert.copy(
       pState = ls.cert.pState.copy(stakePools = Sorted.map(Vector(id -> keyed))),
       dState = ls.cert.dState.copy(accounts =

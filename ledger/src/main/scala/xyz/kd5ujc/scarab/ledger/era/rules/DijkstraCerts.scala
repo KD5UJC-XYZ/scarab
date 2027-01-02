@@ -192,7 +192,7 @@ object DijkstraPOOL:
               // `activeBlsKeyHash` and `newFutureBlsKeyHash` (`:306-308`): the hashes of the pool's
               // active key and of its waiting parameters' key, if any
               val activeBlsKeyHash = stakePoolState.blsKey match
-                case PoolBlsKey.Leios(state) => state.map(s => BlsKey.hashKey(s.key))
+                case PoolBlsKey.Leios(state) => state.flatMap(_.key.bls).map(BlsKey.hashKey)
                 case PoolBlsKey.Node11_1     => None
               // `futureBlsKey` (`:283`)
               val futureBlsKey = mbFutureParams.flatMap(_.blsKey match
