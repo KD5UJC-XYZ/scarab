@@ -5,11 +5,11 @@
   "`approval` records that question and the owner's decision, in neutral words and never as a quotation, with their UTC times and the digest of the surface they admit. It is evidence of the approval, never an approval itself. `approval` is null only for the baseline: the surface of main (bc0e4995a, after #994 merged) on 2026-11-14, when the freeze began, which approves nothing."
  ],
  "approval": {
-  "asked_at": "2026-12-18T16:07:51Z",
-  "decided_at": "2026-12-18T16:37:45Z",
-  "decision": "The owner approved storing each pool's last operational certificate (hot key and start period) beside its counter in the consensus state, on the feat/pq-prototype branch only.",
-  "question": "Storage format change (FMT-1), on the feat/pq-prototype branch only: on a network that reuses operational certificates (Dingo's post-quantum prototype) a header that reuses a certificate is valid only where the same pool's nearest ancestor block carries the identical certificate, and Scarab's Praos chain-dependent state holds only each pool's counter. Do you approve a storage format change on feat/pq-prototype only, adding each pool's last operational certificate (hot key and start period) to the consensus state?",
-  "surface_sha256": "1bd94cfe21781eda634c496e850fc52faa1496935d25501cd0ed518dd413d87d"
+  "asked_at": "2027-01-02T05:02:45Z",
+  "decided_at": "2027-01-02T07:09:39Z",
+  "decision": "The owner approved, on the pq feature branch, a storage format change so that Scarab's pool state can hold an FN-DSA-512 vote key, as its own pull request.",
+  "question": "Storage format change (FMT-1), on the pq feature branch: on-chain FN-DSA vote keys need Scarab's pool state to hold the key, which is a storage format change. Without it, two cases would split Scarab from Dingo: a pool registration carrying an FN-DSA leiosKey (Dingo accepts the block, Scarab refuses it), and a genesis pool that re-registers without a key (Dingo drops its vote key, Scarab keeps honouring it). Do you approve a storage format change so Scarab's pool state can hold an FN-DSA vote key, as its own pull request?",
+  "surface_sha256": "cf5bc48a7c94704bed307ee3ab7a39d67c55894aa7db9f4a0b644c803ef747a6"
  },
  "surface": {
   "fixtures": {
