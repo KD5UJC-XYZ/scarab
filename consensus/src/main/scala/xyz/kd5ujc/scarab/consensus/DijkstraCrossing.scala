@@ -11,7 +11,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   EpochNo,
   FuturePParams,
-  LeiosCommittee,
+  LeiosSeating,
+  LeiosVoteKeys,
   NewEpochState,
   PoolDistr,
   ProtVer,
@@ -96,7 +97,7 @@ object DijkstraCrossing:
       view <- ledgerView(
         praos._1,
         genesis.upgrade(praos._2),
-        Praos2.CommitteeSeats.Seated(LeiosCommittee.empty)
+        Praos2.CommitteeSeats.Seated(LeiosSeating.empty)
       )
     yield view
 
@@ -162,7 +163,7 @@ object DijkstraCrossing:
       basis: Basis
   ): Either[CrossingForecastFailure, Praos2.LedgerView] =
     if tip == WithOrigin.At(forecastFor) then
-      seated(basis.snapshots).flatMap(
+      seated(dijkstra.ledger.leiosVoteKeys, basis.snapshots).flatMap(
         ledgerView(PoolDistr.of(basis.snapshots.set), basis.current, _)
       )
     else tickf(dijkstra, forecastFor, basis).flatMap(ledgerView.tupled)
@@ -171,11 +172,15 @@ object DijkstraCrossing:
     * `dfLeiosCommittee`, `Dijkstra/Forecast.hs:134`, cardano-ledger 9df9f98c).
     */
   private def seated(
+      keys: LeiosVoteKeys,
       snapshots: SnapShots
   ): Either[CrossingForecastFailure, Praos2.CommitteeSeats] =
     snapshots.layout match
-      case SnapShots.Layout.Leios(_, _, _, set) => Right(Praos2.CommitteeSeats.Seated(set))
-      case SnapShots.Layout.Node11_1            => Left(CrossingForecastFailure.CommitteeOfNode11_1)
+      case l: SnapShots.Layout.Leios =>
+        LeiosVoteKeys
+          .setSeating(keys, snapshots, l)
+          .bimap(CrossingForecastFailure.Seating(_), Praos2.CommitteeSeats.Seated(_))
+      case SnapShots.Layout.Node11_1 => Left(CrossingForecastFailure.CommitteeOfNode11_1)
 
   /** The pools and the parameters of the view of `slot` from `basis` at `tip` that Conway's TICKF
     * gives and Praos's view reads (`forecastToPolyPraosLedgerView`): the state's own at the tip,
@@ -224,11 +229,12 @@ object DijkstraCrossing:
   ): Either[CrossingForecastFailure, (PoolDistr, ProtocolParams, Praos2.CommitteeSeats)] =
     val (crossed, next) = ticked(globals, slot, basis)
     if !crossed then
-      seated(basis.snapshots).map((PoolDistr.of(basis.snapshots.set), basis.current, _))
+      seated(globals.ledger.leiosVoteKeys, basis.snapshots)
+        .map((PoolDistr.of(basis.snapshots.set), basis.current, _))
     else
       (basis.snapshots.layout match
         case l: SnapShots.Layout.Leios =>
-          Right(Praos2.CommitteeSeats.OfMark(basis.snapshots.mark, l))
+          Right(Praos2.CommitteeSeats.OfMark(basis.snapshots.mark, l, globals.ledger.leiosVoteKeys))
         case SnapShots.Layout.Node11_1 => Left(CrossingForecastFailure.CommitteeOfNode11_1)
       ).map((PoolDistr.of(basis.snapshots.mark), next, _))
 

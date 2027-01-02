@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.ledger.state.LeiosSeating
+
 import xyz.kd5ujc.scarab.consensus.leios.{BytesSize, EbBounds}
 import cats.effect.{IO, Ref}
 import cats.effect.std.AtomicCell
@@ -90,7 +92,7 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
     (_: Option[Praos2.State]) => IO.pure(found)
   // the selection's state seats no committee, so a claim decided on it would not be established
   private val tipCommittee = stateCommittee(Some(Right(None)))
-  private val seatedOf = (c: LeiosCommittee, q: Rational) =>
+  private val seatedOf = (c: LeiosSeating, q: Rational) =>
     IO.pure(LeiosCertification.tipCommittee(c, q))
   // the received log's index: both announcing blocks held, with what they announced
   private lazy val held =
@@ -98,7 +100,7 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
   private def view(seats: LeiosCommittee): LeiosView =
     LeiosView.Of(
       EbBounds(BytesSize.wrap(40000), BytesSize.wrap(260000)),
-      Praos2.CommitteeSeats.Seated(seats),
+      Praos2.CommitteeSeats.Seated(LeiosSeating.bls(seats)),
       quorum
     )
   private def validated(seats: LeiosCommittee = ledgerCommittee) =
@@ -112,7 +114,7 @@ class LeiosClaimCheckSuite extends FailsOnUncaught:
       committeeOf: Option[Praos2.State] => IO[
         Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]
       ] = tipCommittee,
-      seated: (LeiosCommittee, Rational) => IO[Either[LeiosCertificationDefect, TipCommittee]] =
+      seated: (LeiosSeating, Rational) => IO[Either[LeiosCertificationDefect, TipCommittee]] =
         seatedOf
   ) =
     LeiosClaimCheck

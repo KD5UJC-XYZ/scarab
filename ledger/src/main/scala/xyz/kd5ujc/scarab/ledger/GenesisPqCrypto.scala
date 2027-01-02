@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
+import xyz.kd5ujc.scarab.crypto.bls.VoteScheme
 import xyz.kd5ujc.scarab.crypto.pq.{
   PqCrypto,
   PqKesScheme,
@@ -38,11 +39,10 @@ object GenesisPqCrypto:
       */
     case UnknownKes(value: String)
 
-    /** `leiosVotes` names no scheme Dingo knows (`pq.go:78-90`). */
+    /** `leiosVotes` names no scheme Dingo knows (`parsePQLeiosVotes`, dingo 679bebd
+      * `config/cardano/pq.go:79-101`).
+      */
     case UnknownLeiosVotes(value: String)
-
-    /** A setting Dingo's prototype has and this node does not follow. */
-    case Unsupported(setting: Setting)
 
     /** More than one key of an object is `key` to Go, which then takes the last in the file. */
     case RepeatedKey(key: Key, spellings: Vector[String])
@@ -51,7 +51,6 @@ object GenesisPqCrypto:
       case VrfParamsSeed(_)     => "pqCrypto vrfParamsSeed must be 32 hex-encoded bytes"
       case UnknownKes(v)        => s"pqCrypto kes \"$v\" is not supported"
       case UnknownLeiosVotes(v) => s"pqCrypto leiosVotes \"$v\" is not supported"
-      case Unsupported(s)       => s"pqCrypto ${s.label} is not supported by this node"
       case RepeatedKey(k, spellings) =>
         s"the genesis spells the key ${k.name} more than once: ${spellings.mkString(", ")}"
 
@@ -65,11 +64,6 @@ object GenesisPqCrypto:
     case Kes extends Key("kes")
     case OpcertReuse extends Key("opcertReuse")
     case PlutusBuiltins extends Key("plutusBuiltins")
-
-  /** The settings of Dingo's prototype this node refuses at start. */
-  enum Setting(val label: String):
-    /** `leiosVotes: "fn-dsa-512"` (`pq.go:63-64`). */
-    case FnDsaLeiosVotes extends Setting("leiosVotes fn-dsa-512")
 
   private def failure(e: Error): ConfigError = ConfigError(ConfigProblem.GenesisPqCrypto(e))
 
@@ -112,11 +106,26 @@ object GenesisPqCrypto:
     case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(PqCrypto.Disabled)
 
   /** The gate of the network whose Shelley genesis is `shelley`. */
-  def read(shelley: Json): Either[ConfigError, PqCrypto] =
+  def read(shelley: Json): Either[ConfigError, PqCrypto] = settings(shelley).map(_._1)
+
+  /** The scheme of the Leios votes of the network whose Shelley genesis is `shelley`, as the build
+    * reads it: FN-DSA-512 where the Leios build reads an enabled `pqCrypto` object whose
+    * `leiosVotes` is `"fn-dsa-512"`, else BLS (`parsePQLeiosVotes`, dingo 679bebd
+    * `config/cardano/pq.go:79-101`: the zero value, BLS, unless the object is enabled).
+    */
+  def voteScheme(shelley: Json)(using build: ReferenceBuild): Either[ConfigError, VoteScheme] =
+    build match
+      case ReferenceBuild.Leios                                    => settings(shelley).map(_._2)
+      case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 => Right(VoteScheme.Bls)
+
+  /** The gate and the vote scheme of the network whose Shelley genesis is `shelley`. */
+  private def settings(shelley: Json): Either[ConfigError, (PqCrypto, VoteScheme)] =
     shelley.asObject
       .fold[Either[ConfigError, Option[Json]]](Right(None))(member(_, Key.PqCrypto))
-      .flatMap(_.filterNot(_.isNull).fold[Either[ConfigError, PqCrypto]](Right(PqCrypto.Disabled)) {
-        value =>
+      .flatMap(
+        _.filterNot(_.isNull).fold[Either[ConfigError, (PqCrypto, VoteScheme)]](
+          Right((PqCrypto.Disabled, VoteScheme.Bls))
+        ) { value =>
           for
             o <- value
               .as[JsonObject]
@@ -129,9 +138,10 @@ object GenesisPqCrypto:
             builtins <- field(o, Key.PlutusBuiltins, false)
             gate <-
               if enabled then enabledGate(seed, kes, votes, reuse, builtins)
-              else Right(PqCrypto.Disabled)
+              else Right((PqCrypto.Disabled, VoteScheme.Bls))
           yield gate
-      })
+        }
+      )
 
   private def enabledGate(
       seed: String,
@@ -139,7 +149,7 @@ object GenesisPqCrypto:
       votes: String,
       reuse: Boolean,
       builtins: Boolean
-  ): Either[ConfigError, PqCrypto] =
+  ): Either[ConfigError, (PqCrypto, VoteScheme)] =
     for
       seedBytes <- Bytes
         .fromHex(seed)
@@ -153,13 +163,16 @@ object GenesisPqCrypto:
         case "sum6-ml-dsa-44"                 => Right(PqKesScheme.Sum6MlDsa44)
         case "hashed-compact-sum6-ml-dsa-44"  => Right(PqKesScheme.HashedCompactSum6MlDsa44)
         case other                            => Left(failure(Error.UnknownKes(other)))
-      _ <- votes match
-        case ""           => Right(())
-        case "fn-dsa-512" => Left(failure(Error.Unsupported(Setting.FnDsaLeiosVotes)))
+      voteScheme <- votes match
+        case ""           => Right(VoteScheme.Bls)
+        case "fn-dsa-512" => Right(VoteScheme.FnDsa512)
         case other        => Left(failure(Error.UnknownLeiosVotes(other)))
-    yield PqCrypto.Enabled(
-      seedBytes,
-      scheme,
-      if reuse then PqOpCerts.Reused else PqOpCerts.InEveryHeader,
-      if builtins then PqPlutusBuiltins.Cip0206 else PqPlutusBuiltins.Closed
+    yield (
+      PqCrypto.Enabled(
+        seedBytes,
+        scheme,
+        if reuse then PqOpCerts.Reused else PqOpCerts.InEveryHeader,
+        if builtins then PqPlutusBuiltins.Cip0206 else PqPlutusBuiltins.Closed
+      ),
+      voteScheme
     )

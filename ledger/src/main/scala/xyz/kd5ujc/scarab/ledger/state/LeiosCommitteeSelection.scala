@@ -102,6 +102,11 @@ enum LeiosCommitteeError extends DomainError:
   /** A seated pool whose snapshot is of the 11.1 layout, which has no voting key. */
   case LayoutMismatch(pool: KeyHash[StakePool])
 
+  /** The seats of a committee are not those the selection's order gives the pools it was seated
+    * from: fewer pools, or a seat's weight not its pool's stake ratio ([[LeiosVoteKeys.seatKeys]]).
+    */
+  case SeatsNotOfPools
+
 object LeiosCommitteeError:
   enum Parameter:
     case CommitteeSize, MaxKeyAge
@@ -133,6 +138,15 @@ object LeiosCommitteeSelection:
         .take(size.toInt)
         .traverse { case (pool, p) => seat(epoch, maxKeyAge, pool, p) }
         .map(LeiosCommittee(_))
+
+  /** The first `size` pools in the selection's order ([[select]]), with their snapshots: the pools
+    * of the seats of a committee of that size.
+    */
+  def seatedPools(
+      size: Int,
+      pools: SortedMap[KeyHash[StakePool], StakePoolSnapShot]
+  ): Vector[(KeyHash[StakePool], StakePoolSnapShot)] =
+    if size <= 0 then Vector.empty else pools.toVector.sorted(using seating).take(size)
 
   /** The committee a Leios mark snapshot memoizes and `mkSetSnapShot` moves into the set position
     * (9df9f98c `State/SnapShots.hs:453-467, 544-550`): selected from the mark snapshot's pools,

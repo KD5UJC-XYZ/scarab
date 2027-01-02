@@ -5,7 +5,14 @@ import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Node, Value}
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.pq.PqObject
-import xyz.kd5ujc.scarab.crypto.bls.{BlsError, CborFault, Certificate, Signature, Signers}
+import xyz.kd5ujc.scarab.crypto.bls.{
+  BlsError,
+  CborFault,
+  Certificate,
+  CertificateSignature,
+  Signature,
+  Signers
+}
 import xyz.kd5ujc.scarab.ledger.era.{EraField, EraTxError, PParamsError, Tx, TxLevel}
 import xyz.kd5ujc.scarab.ledger.era.dijkstra.DijkstraTx as EraDijkstraTx
 import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, VocabError}
@@ -886,9 +893,15 @@ object LeiosBlock:
         case ReferenceBuild.Release11_1 => Right(Signers.fromBytesUnbounded(signerBytes))
       ).leftMap(e => fail(LedgerDecodeError.LeiosCertificate(e)))
       signatureBytes <- CborRead.bytes(xs(1), DecodeField.LeiosCertificate).leftMap(fail)
-      signature <- Signature
-        .decoded(signatureBytes)
-        .leftMap(e => fail(LedgerDecodeError.LeiosCertificate(e)))
+      // the Leios build reads the post-quantum objects of Dingo's prototype, as its headers' keys
+      // and signatures ([[Header.bytesOrObject]]): the signature may be a vote list of FN-DSA-512
+      // votes, as gouroboros bf8e7766 reads every certificate's (`ValidateLeiosSignature`,
+      // `ledger/common/leios.go:320-333`), which only an FN-DSA-512 committee verifies
+      signature <- (build match
+        case ReferenceBuild.Leios => CertificateSignature.decoded(signatureBytes)
+        case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
+          Signature.decoded(signatureBytes).map(CertificateSignature.Bls(_))
+      ).leftMap(e => fail(LedgerDecodeError.LeiosCertificate(e)))
     yield CertificateBytes(Certificate(signers, signature), n.original)
 
   private def nullable[A](n: Node)(

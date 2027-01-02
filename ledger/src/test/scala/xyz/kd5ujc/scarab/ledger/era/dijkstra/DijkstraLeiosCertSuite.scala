@@ -7,12 +7,16 @@ import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.bls.{
   Certificate,
+  CertificateSignature,
+  DingoFnDsaVoteVectors,
+  FnDsaVotes,
   MinSig,
   RbHash,
   Seat,
   SeatId,
   SecretKey,
   Seed,
+  Signers,
   VerificationKey,
   Weight
 }
@@ -33,6 +37,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Hash32,
   LeiosCommittee,
   LeiosSeat,
+  LeiosSeatKeys,
+  LeiosSeating,
   SlotNo,
   UnitInterval,
   Word64
@@ -267,4 +273,88 @@ class DijkstraLeiosCertSuite extends FunSuite:
       keys.zipWithIndex.map((k, i) => Seat(Weight(Rational(1, 4)), Option.unless(i == 2)(k._2)))
     )
     assertEquals(right(DijkstraLeiosCert.committee(LeiosCommittee.empty)).size, 0)
+  }
+
+  /** Dingo's certificate of three seats ([[DingoFnDsaVoteVectors]]): seats 0 and 2 signing the hash
+    * it announces, each seat with the key of 32 bytes of its index.
+    */
+  private lazy val dingo = DingoFnDsaVoteVectors.certificates.head
+  private lazy val dingoHash = right(Hash32.fromBytes(dingo.rbHash))
+
+  private def fnDsaSeating(keyless: Set[Int] = Set.empty): LeiosSeating =
+    val weights = Vector(Rational(1, 2), Rational(1, 4), Rational(1, 4))
+    LeiosSeating(
+      LeiosCommittee(weights.map(LeiosSeat(_, None))),
+      LeiosSeatKeys.FnDsa512(
+        Vector.tabulate(3)(i =>
+          Option.unless(keyless(i))(
+            right(FnDsaVotes.SigningKey.fromSeed(DingoFnDsaVoteVectors.seatSeed(i))).publicKey
+          )
+        )
+      )
+    )
+
+  private def fnDsaEnv(header: Hash32, seating: LeiosSeating = fnDsaSeating()): LeiosCertEnv =
+    env(current = 114, announced = 100)
+      .copy(
+        announcedInBlockHeader = header,
+        leiosCommittee = Eval.later(DijkstraLeiosCert.committee(seating))
+      )
+
+  private def dingoCert(list: Bytes = dingo.voteList): Certificate =
+    Certificate(
+      right(Signers.fromBytes(dingo.signers).toRight("signers")),
+      right(CertificateSignature.decoded(list))
+    )
+
+  test("an FN-DSA-512 committee certifies the EB with Dingo's certificate of its votes") {
+    passes(fnDsaEnv(dingoHash), dingoCert())
+  }
+
+  test(
+    "an FN-DSA-512 certificate over another hash, or whose list Dingo refuses, is an invalid signature"
+  ) {
+    assertEquals(
+      refused(fnDsaEnv(otherHash), dingoCert()),
+      NonEmptyChain.one(DijkstraLeiosCertPredFailure.LeiosCertInvalidSignature[Dijkstra]())
+    )
+    val notAscending = DingoFnDsaVoteVectors.listCases
+      .find(_.name == "not ascending")
+      .getOrElse(fail("no such case"))
+    assertEquals(
+      refused(fnDsaEnv(dingoHash), dingoCert(notAscending.list)),
+      NonEmptyChain.one(DijkstraLeiosCertPredFailure.LeiosCertInvalidSignature[Dijkstra]())
+    )
+  }
+
+  test("a signer of an FN-DSA-512 seat without a key is LeiosCertSignersWithoutKey") {
+    assertEquals(
+      refused(fnDsaEnv(dingoHash, fnDsaSeating(keyless = Set(2))), dingoCert()),
+      NonEmptyChain.one(
+        DijkstraLeiosCertPredFailure.LeiosCertSignersWithoutKey[Dijkstra](
+          NonEmptyVector.one(Unsigned.wrapping[W16](BigInt(2)))
+        )
+      )
+    )
+  }
+
+  test(
+    "a BLS certificate does not certify for an FN-DSA-512 committee, nor Dingo's for a BLS one"
+  ) {
+    assertEquals(
+      refused(fnDsaEnv(headerHash), good),
+      NonEmptyChain.one(DijkstraLeiosCertPredFailure.LeiosCertInvalidSignature[Dijkstra]())
+    )
+    // three of the four BLS seats, the weight the threshold asks: the vote list is no BLS signature
+    val threeVoters = DingoFnDsaVoteVectors.listCases
+      .find(_.name == "valid: voters 0, 1 and 2")
+      .getOrElse(fail("no such case"))
+    val listed = Certificate(
+      right(Signers.fromBytes(threeVoters.signers).toRight("signers")),
+      right(CertificateSignature.decoded(threeVoters.list))
+    )
+    assertEquals(
+      refused(env(current = 114, announced = 100).copy(announcedInBlockHeader = dingoHash), listed),
+      NonEmptyChain.one(DijkstraLeiosCertPredFailure.LeiosCertInvalidSignature[Dijkstra]())
+    )
   }

@@ -220,9 +220,13 @@ object GenesisInjections:
       GenesisState.hex28(k).flatMap(b => vocab(KeyHash.fromBytes[StakePool](b)))
     def stakeKey(k: String) =
       GenesisState.hex28(k).flatMap(b => vocab(KeyHash.fromBytes[Staking](b)))
+    // the pools' BLS keys as a network of the genesis's vote scheme reads them
+    val voteScheme = node.GenesisPqCrypto.voteScheme(files.shelley)
     def poolValue(key: KeyHash[StakePool], j: Json) =
-      (GenesisState.pool(key.bytes.hex, j).map(_._2), GenesisPoolFields.blsKey(layout, j))
-        .mapN(GenesisPool(_, _))
+      (
+        GenesisState.pool(key.bytes.hex, j).map(_._2),
+        voteScheme.flatMap(GenesisPoolFields.blsKey(layout, _, j))
+      ).mapN(GenesisPool(_, _))
     def fundValue(at: Vector[String])(key: FundAddress, j: Json) =
       coin(at :+ key.canonicalBytes.hex)(j)
     def stakeValue(key: KeyHash[Staking], j: Json) =

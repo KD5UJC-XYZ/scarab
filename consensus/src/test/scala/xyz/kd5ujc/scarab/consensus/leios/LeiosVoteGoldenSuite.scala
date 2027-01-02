@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
+import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
+
 import java.nio.file.Files
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
 import xyz.kd5ujc.scarab.crypto.bls.{
@@ -75,7 +77,7 @@ class LeiosVoteGoldenSuite extends munit.FunSuite:
     val vote = right(Vote.decode(golden))
     assertEquals(vote.announcingRbHash, hash)
     assertEquals(vote.voter, seat)
-    assertEquals(right(MinSig.sign(goldenKey, cborOfHash)), vote.signature)
+    assertEquals(right(MinSig.sign(goldenKey, cborOfHash)), BlsOnly.signature(vote))
     assertEquals(Vote(hash, seat, right(MinSig.sign(goldenKey, cborOfHash))).encode, golden)
   }
 
@@ -83,7 +85,7 @@ class LeiosVoteGoldenSuite extends munit.FunSuite:
     val vk = right(VerificationKey.derive(goldenKey))
     val ours = right(Vote.sign(goldenKey, seat, hash))
     assertNotEquals(ours.encode, golden)
-    assertEquals(MinSig.verify(vk, hash.bytes, ours.signature), Right(()))
+    assertEquals(MinSig.verify(vk, hash.bytes, BlsOnly.signature(ours)), Right(()))
   }
 
   test(

@@ -7,9 +7,9 @@ import xyz.kd5ujc.scarab.consensus.state.ChainDepState
 import xyz.kd5ujc.scarab.crypto.bls.{
   BlsError,
   Certificate,
-  Committee,
   RbHash,
   VerificationError,
+  VotingCommittee,
   Weight
 }
 import xyz.kd5ujc.scarab.ledger.era.rules.DijkstraLeiosCert
@@ -17,6 +17,8 @@ import xyz.kd5ujc.scarab.ledger.rules.EraLedger
 import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   LeiosCommittee,
+  LeiosSeating,
+  LeiosVoteKeys,
   NewEpochState,
   ShelleyBasedEra,
   SnapShots,
@@ -32,7 +34,7 @@ export xyz.kd5ujc.scarab.ledger.{LeiosCertificationDefect, LeiosExtValidationErr
   * `Ouroboros/Consensus/Ledger/SupportsProtocol.hs:51-59`), with each seat's key decoded once so
   * that a caller can keep it for the epoch.
   */
-final case class TipCommittee(committee: Committee, threshold: Weight)
+final case class TipCommittee(committee: VotingCommittee, threshold: Weight)
 
 /** A certificate that passed the checks: the announced endorser block it certifies (its hash is the
   * closure to apply), the announcing block's hash it was verified over, and its signers' weight.
@@ -122,23 +124,31 @@ object LeiosCertification:
     * parameter (`mkDijkstraForecast`, cardano-ledger 9df9f98c `Dijkstra/Forecast.hs:128-139`).
     * Every era before Dijkstra has none (`LeiosDemoTypes.hs:1494-1498`).
     */
-  def leiosCommitteeOfTip[E <: EraTag](nes: NewEpochState[E])(using
+  def leiosCommitteeOfTip[E <: EraTag](nes: NewEpochState[E], keys: LeiosVoteKeys)(using
       era: ShelleyBasedEra[E]
   ): Either[LeiosCertificationDefect, Option[TipCommittee]] =
-    committeeBasis(nes).flatMap(_.traverse(tipCommittee.tupled))
+    committeeBasis(nes, keys).flatMap(_.traverse(tipCommittee.tupled))
 
   /** What [[leiosCommitteeOfTip]] makes its committee of: the seated committee of the set snapshot
     * and the quorum parameter, none before Dijkstra. Equal bases give equal committees, so a caller
     * may keep the committee of a basis and use it again for an equal one.
     */
-  def committeeBasis[E <: EraTag](nes: NewEpochState[E])(using
+  def committeeBasis[E <: EraTag](nes: NewEpochState[E], keys: LeiosVoteKeys)(using
       era: ShelleyBasedEra[E]
-  ): Either[LeiosCertificationDefect, Option[(LeiosCommittee, Rational)]] =
+  ): Either[LeiosCertificationDefect, Option[(LeiosSeating, Rational)]] =
     era match
       case ShelleyBasedEra.SDijkstra =>
         nes.es.snapshots.layout match
-          case SnapShots.Layout.Leios(_, _, _, set) =>
-            Right(Some((set, EraLedger.curPParams(nes.es.ls.utxo.gov).leiosQuorumStakeThreshold)))
+          case l: SnapShots.Layout.Leios =>
+            LeiosVoteKeys
+              .setSeating(keys, nes.es.snapshots, l)
+              .bimap(
+                LeiosCertificationDefect.Seating(_),
+                seating =>
+                  Some(
+                    (seating, EraLedger.curPParams(nes.es.ls.utxo.gov).leiosQuorumStakeThreshold)
+                  )
+              )
           case SnapShots.Layout.Node11_1 => Left(LeiosCertificationDefect.CommitteeOfNode11_1)
       case ShelleyBasedEra.SShelley | ShelleyBasedEra.SAllegra | ShelleyBasedEra.SMary |
           ShelleyBasedEra.SAlonzo | ShelleyBasedEra.SBabbage | ShelleyBasedEra.SConway =>
@@ -150,6 +160,13 @@ object LeiosCertification:
     */
   def tipCommittee(
       seated: LeiosCommittee,
+      quorum: Rational
+  ): Either[LeiosCertificationDefect, TipCommittee] =
+    tipCommittee(LeiosSeating.bls(seated), quorum)
+
+  /** [[tipCommittee]] of a seating of either vote scheme. */
+  def tipCommittee(
+      seated: LeiosSeating,
       quorum: Rational
   ): Either[LeiosCertificationDefect, TipCommittee] =
     DijkstraLeiosCert.committee(seated).map(TipCommittee(_, Weight(quorum)))

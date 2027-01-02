@@ -3291,7 +3291,11 @@ object Main extends IOApp:
             ,
             headers.slotClock,
             event => logged(NodeEvent.LeiosNotify(event)),
-            AnnouncedHeaders(genesis.geometry.byron.epochSlots, options.referenceBuild),
+            AnnouncedHeaders(
+              genesis.geometry.byron.epochSlots,
+              options.referenceBuild,
+              setup.globals.leiosVoteKeys.scheme
+            ),
             replyBytes = IngressLimits.Parameters().sized(setup.pqCrypto).leiosNotifyReplyBytes,
             depth = IngressLimits.Parameters().sized(setup.pqCrypto).leiosNotifyDepth
           )

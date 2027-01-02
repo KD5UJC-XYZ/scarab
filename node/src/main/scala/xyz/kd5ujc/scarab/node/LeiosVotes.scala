@@ -13,7 +13,15 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VoteAggregationDefect,
   VoteInvalid
 }
-import xyz.kd5ujc.scarab.crypto.bls.{BlsError, Certificate, Committee, RbHash, SeatId, Vote, Weight}
+import xyz.kd5ujc.scarab.crypto.bls.{
+  BlsError,
+  Certificate,
+  RbHash,
+  SeatId,
+  Vote,
+  VotingCommittee,
+  Weight
+}
 import xyz.kd5ujc.scarab.ledger.LeiosCertificationDefect
 
 /** Why the vote state reached no answer on a vote: a failure of this node, never a verdict on the
@@ -266,7 +274,7 @@ object LeiosVotes:
     */
   final class Verified private (
       val vote: Vote,
-      checked: Option[(Committee, Either[VoteInvalid, Weight])]
+      checked: Option[(VotingCommittee, Either[VoteInvalid, Weight])]
   ):
     /** The verdict of the check where it was made against `tip` 's own committee, the value whose
       * seats the check read, which `validate` would give again.

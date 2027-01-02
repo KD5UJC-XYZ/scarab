@@ -671,6 +671,23 @@ class DijkstraMempoolSuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
     assert(!Capacity.quorumPossible(LeiosCommittee.empty, Rational(1, 1000)))
   }
 
+  test("leiosQuorumPossible of FN-DSA-512 seats: the seats whose pool's genesis key is honoured") {
+    import xyz.kd5ujc.scarab.crypto.bls.{DingoFnDsaVoteVectors, FnDsaVoteKey}
+    import xyz.kd5ujc.scarab.ledger.state.{LeiosSeatKeys, LeiosSeating}
+    val key = FnDsaVoteKey
+      .fromBytes(DingoFnDsaVoteVectors.keys.head.publicKey)
+      .getOrElse(fail("not a key"))
+    // the seats' own keys are none: an FN-DSA-512 committee's keys are its pools' genesis keys
+    val committee = LeiosCommittee(
+      Vector(Rational(1, 2), Rational(1, 4), Rational(1, 4)).map(seat(_, keyed = false))
+    )
+    val seating =
+      LeiosSeating(committee, LeiosSeatKeys.FnDsa512(Vector(Some(key), None, Some(key))))
+    assert(Capacity.quorumPossible(seating, Rational(3, 4)))
+    assert(!Capacity.quorumPossible(seating, Rational(4, 5)))
+    assert(!Capacity.quorumPossible(LeiosSeating.bls(committee), Rational(1, 4)))
+  }
+
   test(
     "ebCapacityTxMeasure: the protocol's endorser block while the committee can certify, else none"
   ) {

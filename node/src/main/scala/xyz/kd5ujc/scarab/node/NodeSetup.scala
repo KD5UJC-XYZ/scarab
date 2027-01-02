@@ -36,6 +36,7 @@ import xyz.kd5ujc.scarab.ledger.json.{AesonFile, NativeJson}
 import xyz.kd5ujc.scarab.consensus.{ByronRules, ByronRulesConfig, HardForkConfig, PraosConfig}
 import xyz.kd5ujc.scarab.ledger.{
   GenesisSchema,
+  GenesisPoolFields,
   GenesisState,
   LedgerDecodeError,
   LedgerGlobals,
@@ -448,9 +449,10 @@ object NodeSetup:
       _ <- finished(names.shelley, shelleyRead)
       _ <- finished(names.alonzo, alonzoRead)
       _ <- finished(names.conway, conwayRead)
+      leiosVoteKeys <- GenesisPoolFields.leiosVoteKeys(shelleyRead.json)
       globals <- GenesisState
         .globals(files, genesis)
-        .map(_.copy(dijkstra = dijkstra, referenceBuild = build))
+        .map(_.copy(dijkstra = dijkstra, referenceBuild = build, leiosVoteKeys = leiosVoteKeys))
       // Dijkstra's trigger is carried as the reference carries it (`TestDijkstraHardForkAtEpoch`,
       // read with `ExperimentalHardForksEnabled`), and never fires below a maximum major protocol
       // version of 12 (`HardForkConfig.trigger`). The Leios build's maximum is the node's protocol

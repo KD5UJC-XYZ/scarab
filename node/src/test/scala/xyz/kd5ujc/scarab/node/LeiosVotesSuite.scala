@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
+
 import cats.effect.{IO, Ref}
 import cats.mtl.Handle
 import cats.syntax.all.*
@@ -547,7 +549,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
   test("an accepted vote is checked against its election's committee, not the tip's") {
     // the tip's committee has seat 3; the election's, three seats, does not
     val smaller = TipCommittee(
-      right(Committee.honoured(committee.committee.seats.take(3))),
+      right(Committee.honoured(BlsOnly.committee(committee.committee).seats.take(3))),
       committee.threshold
     )
     for
@@ -563,7 +565,7 @@ class LeiosVotesSuite extends FailsOnUncaught:
     // seats 0 and 3 counted under the full committee, seat 1's quorum under one that ends at seat
     // 2, so seat 3 is past its end
     val smaller = TipCommittee(
-      right(Committee.honoured(committee.committee.seats.take(3))),
+      right(Committee.honoured(BlsOnly.committee(committee.committee).seats.take(3))),
       committee.threshold
     )
     for

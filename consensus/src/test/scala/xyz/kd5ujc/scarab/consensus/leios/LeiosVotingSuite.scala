@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
+import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
+
 import cats.data.NonEmptyVector
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
@@ -83,8 +85,8 @@ class LeiosVotingSuite extends ScalaCheckSuite:
   private val cert: Certificate =
     right(
       Certificate.aggregate(
-        tip.committee,
-        Map(seat(0) -> right(Vote.sign(keys(0)._1, seat(0), announcing)).signature)
+        BlsOnly.committee(tip.committee),
+        Map(seat(0) -> BlsOnly.signature(right(Vote.sign(keys(0)._1, seat(0), announcing))))
       )
     )
   type G[A] = Either[CertifyDefect, A]

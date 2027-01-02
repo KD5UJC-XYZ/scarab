@@ -5,10 +5,14 @@ import cats.Monad
 import cats.mtl.Raise
 import cats.syntax.all.*
 import scala.concurrent.duration.*
+import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.consensus.state.ChainDepState
 import xyz.kd5ujc.scarab.crypto.bls.{
   BlsError,
   Certificate,
+  Committee,
+  FnDsaCommittee,
+  FnDsaVotes,
   RbHash,
   SeatId,
   SecretKey,
@@ -17,15 +21,31 @@ import xyz.kd5ujc.scarab.crypto.bls.{
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
-/** A voting key of the node: a `LeiosSigningKey` of `--shelley-bls-key` with the verification key
-  * that finds its seat (`deriveVerKeyDSIGN`, `LeiosVoting.hs:342-347`, ouroboros-consensus
-  * 2416493b), derived once.
-  */
-final case class VotingKey private (secret: SecretKey, verification: VerificationKey)
+/** A voting key of the node, of the network's vote scheme: a BLS key or an FN-DSA-512 one. */
+sealed trait VotingKey:
+  /** The bytes of the key a seat holds: the BLS verification key's, or the FN-DSA-512 public key
+    * object's.
+    */
+  def verificationBytes: Bytes = this match
+    case VotingKey.Bls(_, vk) => vk.bytes
+    case VotingKey.FnDsa(key) => key.publicKey.bytes
 
 object VotingKey:
-  def of(secret: SecretKey): Either[BlsError, VotingKey] =
-    VerificationKey.derive(secret).map(VotingKey(secret, _))
+  /** A `LeiosSigningKey` of `--shelley-bls-key` with the verification key that finds its seat
+    * (`deriveVerKeyDSIGN`, `LeiosVoting.hs:342-347`, ouroboros-consensus 2416493b), derived once.
+    */
+  final case class Bls private (secret: SecretKey, verification: VerificationKey) extends VotingKey
+
+  object Bls:
+    def of(secret: SecretKey): Either[BlsError, Bls] =
+      VerificationKey.derive(secret).map(Bls(secret, _))
+
+  /** An FN-DSA-512 voting key of Dingo's post-quantum prototype, which finds its seat by its public
+    * key object (dingo 679bebd `ledger/leios/manager.go:597-627`).
+    */
+  final case class FnDsa(key: FnDsaVotes.SigningKey) extends VotingKey
+
+  def of(secret: SecretKey): Either[BlsError, VotingKey.Bls] = Bls.of(secret)
 
 /** `NotVotedReason` (ouroboros-consensus a65b396b `Ouroboros/Consensus/Leios/Voting.hs:168-198`):
   * why the node did not vote for an endorser block, case for case and in the reference's order. The
@@ -132,6 +152,9 @@ enum LeiosVotingDefect:
   /** Signing a vote failed in the native library. */
   case Signing(seat: SeatId, cause: BlsError)
 
+  /** Signing an FN-DSA-512 vote failed. */
+  case FnDsaSigning(seat: SeatId, cause: FnDsaVotes.SignFault)
+
 /** A failure of `decideLeiosCertify`, not a decision. */
 enum CertifyDefect derives CanEqual:
   /** A block that certifies would extend genesis: `decideLeiosCertify` 's `error`
@@ -197,7 +220,14 @@ object LeiosVoting:
     * order.
     */
   def seats(keys: Vector[VotingKey], committee: TipCommittee): Vector[(VotingKey, SeatId)] =
-    keys.flatMap(k => committee.committee.seatOf(k.verification).map(k -> _))
+    keys.flatMap(k =>
+      ((k, committee.committee) match
+        case (VotingKey.Bls(_, vk), c: Committee)      => c.seatOf(vk)
+        case (VotingKey.FnDsa(key), c: FnDsaCommittee) => c.seatOf(key.publicKey)
+        // a key of the other scheme holds no seat
+        case (VotingKey.Bls(_, _), _: FnDsaCommittee) | (VotingKey.FnDsa(_), _: Committee) => None
+      ).map(k -> _)
+    )
 
   /** `decideLeiosCertify` (`NodeKernel/Forge.hs:324-396`, ouroboros-consensus 2416493b): whether
     * the block forged for `slot` on top of the selection's tip carries a certificate, in the

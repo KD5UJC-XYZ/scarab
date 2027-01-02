@@ -251,6 +251,11 @@ enum CrossingForecastFailure:
   /** A Dijkstra state whose snapshots are of the 11.1 layout, which holds no committee. */
   case CommitteeOfNode11_1
 
+  /** The set snapshot's committee does not seat its pools' voting keys
+    * ([[xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys.setSeating]]).
+    */
+  case Seating(cause: xyz.kd5ujc.scarab.ledger.state.LeiosCommitteeError)
+
 /** A header check that reached no verdict for a defect of the node's own state, configuration or
   * code, which waiting for the chain to advance does not resolve: no verdict on the header and
   * nothing charged to the peer that sent it (`PeerError.HeaderUndecided`), as the reference's

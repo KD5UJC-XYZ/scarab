@@ -203,6 +203,39 @@ class KeyFilesSuite extends munit.FunSuite:
     )
   }
 
+  // the envelope Dingo's pqnet writes for a pool's FN-DSA-512 voting key: the CBOR of its seed
+  private def fnDsaEnvelope(seed: Bytes) =
+    s"""{"type": "${KeyFiles.FnDsaVoteSigningKeyType}", "description": "Leios FN-DSA-512 vote signing key", "cborHex": "${bstr(
+        seed
+      )}"}"""
+
+  test("an FN-DSA-512 voting key file is read as the key of its seed, beside BLS keys") {
+    import xyz.kd5ujc.scarab.consensus.leios.VotingKey
+    import xyz.kd5ujc.scarab.crypto.bls.DingoFnDsaVoteVectors
+    val dingo = DingoFnDsaVoteVectors.keys.head
+    assertEquals(
+      KeyFiles.votingKeys("vote.skey", fnDsaEnvelope(dingo.seed)).map(_.map(_.verificationBytes)),
+      Right(Vector(dingo.publicKey))
+    )
+    KeyFiles.votingKeys("vote.skey", s"[${blsEnvelope(1)}, ${fnDsaEnvelope(dingo.seed)}]") match
+      case Right(Vector(_: VotingKey.Bls, _: VotingKey.FnDsa)) => ()
+      case other                                               => fail(other.toString)
+  }
+
+  test("an FN-DSA-512 voting key of a seed of another size is refused") {
+    assertEquals(
+      KeyFiles.votingKeys("vote.skey", fnDsaEnvelope(hex("01" * 31))),
+      Left(
+        ForgeError.KeyFile(
+          "vote.skey",
+          ForgeKeyProblem.FnDsaVoteKey(
+            xyz.kd5ujc.scarab.crypto.bls.FnDsaVotes.KeyFault.SeedSize(31)
+          )
+        )
+      )
+    )
+  }
+
   test("a VRF key read for credentials that are not taken is erased; one that is taken is kept") {
     def key() = Draft03Prover.SigningKey.fromSeed(hex("07" * 32)).toOption.get
     val alpha = hex("01")

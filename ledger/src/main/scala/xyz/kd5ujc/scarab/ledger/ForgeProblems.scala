@@ -25,6 +25,9 @@ enum ForgeKeyProblem:
 
   /** A voting key of `--shelley-bls-key` is not a BLS12-381 scalar of the group. */
   case Bls(cause: xyz.kd5ujc.scarab.crypto.bls.BlsError)
+
+  /** An FN-DSA-512 voting key of `--shelley-bls-key` is not made from its seed. */
+  case FnDsaVoteKey(cause: xyz.kd5ujc.scarab.crypto.bls.FnDsaVotes.KeyFault)
   case CertificateEnvelope(actual: KeyShape)
   case CertificateFields(actual: KeyShape)
   case FixedBytes(expected: Int, actual: KeyShape)

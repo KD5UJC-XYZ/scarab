@@ -58,7 +58,7 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
   ShelleyLedgerPredFailure
 }
 import xyz.kd5ujc.scarab.ledger.rules.EraLedger
-import xyz.kd5ujc.scarab.ledger.state.Dijkstra
+import xyz.kd5ujc.scarab.ledger.state.{Dijkstra, LeiosVoteKeys}
 import xyz.kd5ujc.scarab.ledger.era.Mismatch
 import xyz.kd5ujc.scarab.ledger.era.rules.LedgerEnv as EraLedgerEnv
 import xyz.kd5ujc.scarab.protocol.StateLayout
@@ -108,7 +108,8 @@ object PoolLedger:
     */
   def of(
       e: EraNes,
-      build: ReferenceBuild
+      build: ReferenceBuild,
+      keys: LeiosVoteKeys
   ): Either[Failure, Either[ConwayView.Unavailable, PoolLedger]] = e match
     case i: EraNes.InEra[x] =>
       i.era match
@@ -117,7 +118,7 @@ object PoolLedger:
         case ShelleyBasedEra.SDijkstra =>
           build match
             case ReferenceBuild.Leios =>
-              Right(Right(DijkstraLedger.of(i.nes)))
+              Right(Right(DijkstraLedger.of(i.nes, keys)))
             case ReferenceBuild.Release11_1 | ReferenceBuild.Release11_2 =>
               Right(Left(ConwayView.Unavailable.InEarlier(Era.Dijkstra)))
         case ShelleyBasedEra.SShelley =>
@@ -165,7 +166,9 @@ object PoolLedger:
     (for
       slot <- SlotNo.fromBigInt(tipSlot.fold(BigInt(0))(_ + 1)).leftMap(TickFailure.Vocab(_))
       next <- Hfc.tick(env.rules, transition)(start, afterVoting, slot)
-    yield next).leftMap(Failure.Tick(_)).flatMap(of(_, env.globals.referenceBuild))
+    yield next)
+      .leftMap(Failure.Tick(_))
+      .flatMap(of(_, env.globals.referenceBuild, env.globals.leiosVoteKeys))
 
 /** The pool's ledger of an era from Shelley to Babbage, whose transactions the era's LEDGER judges
   * on the era's types (`LedgerSupportsMempool (ShelleyBlock proto era)`, ouroboros-consensus
@@ -917,9 +920,9 @@ object DijkstraLedger:
     * (`ebCapacityTxMeasure` and `mempoolEbReservation`, ouroboros-consensus d6856cd1
     * `Shelley/Ledger/Mempool.hs:954-957`).
     */
-  def of(nes: NewEpochState[Dijkstra]): DijkstraLedger =
+  def of(nes: NewEpochState[Dijkstra], keys: LeiosVoteKeys): DijkstraLedger =
     val params = EraLedger.curPParams(nes.es.ls.utxo.gov)
-    val capacity = Capacity.ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
+    val capacity = Capacity.ebCapacityTxMeasure(params, Capacity.epochSeating(nes, keys))
     DijkstraLedger(DijkstraState.of(nes), nes.epoch.toBigInt, params, capacity.closure)
 
   /** The inputs at every level whose stored outputs held transactions' rules read. */

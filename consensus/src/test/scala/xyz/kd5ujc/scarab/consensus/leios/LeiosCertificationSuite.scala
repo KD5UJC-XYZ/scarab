@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
+import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
+
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
@@ -10,6 +12,7 @@ import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, StateGen}
 import xyz.kd5ujc.scarab.crypto.bls.{
   BlsError,
   Certificate,
+  CertificateSignature,
   MinSig,
   RbHash,
   SeatId,
@@ -25,6 +28,7 @@ import xyz.kd5ujc.scarab.ledger.state.{
   LedgerStateGen,
   LeiosCommittee,
   LeiosSeat,
+  LeiosVoteKeys,
   NewEpochState,
   ShelleyBasedEra,
   SlotNo,
@@ -61,7 +65,7 @@ class LeiosCertificationSuite extends ScalaCheckSuite:
   private def certify(hash: RbHash, signers: Set[Int]): Certificate =
     right(
       Certificate.aggregate(
-        tip.committee,
+        BlsOnly.committee(tip.committee),
         signers.map(i => seat(i) -> right(MinSig.sign(keys(i)._1, hash.signable))).toMap
       )
     )
@@ -191,7 +195,7 @@ class LeiosCertificationSuite extends ScalaCheckSuite:
     // the compressed identity of G1: the compression and infinity flags, then zeros
     val identity =
       right(Signature.decoded(Bytes.wrap(Array[Byte](0xc0.toByte) ++ Array.fill[Byte](47)(0))))
-    val cert = good.copy(signature = identity)
+    val cert = good.copy(signature = CertificateSignature.Bls(identity))
     forAll(parents) { (state, announced) =>
       assertEquals(
         check(ChainDepState.Praos2(state), Some(announcing.bytes), Some(tip), cert),
@@ -267,8 +271,9 @@ class LeiosCertificationSuite extends ScalaCheckSuite:
     )
 
   test("the tip's committee: each seat its stake ratio and stored key, the quorum the threshold") {
-    assertEquals(tip.committee.seats.map(_.weight), seated.seats.map(s => Weight(s.weight)))
-    assertEquals(tip.committee.seats.map(_.key.map(_.bytes)), seated.seats.map(_.verificationKey))
+    val seats = BlsOnly.committee(tip.committee).seats
+    assertEquals(seats.map(_.weight), seated.seats.map(s => Weight(s.weight)))
+    assertEquals(seats.map(_.key.map(_.bytes)), seated.seats.map(_.verificationKey))
     assertEquals(tip.threshold, Weight(quorum))
     val broken = LeiosCommittee(
       seated.seats.updated(3, LeiosSeat(Rational(1, 10), Some(Bytes.wrap(Array.fill[Byte](96)(0)))))
@@ -292,19 +297,21 @@ class LeiosCertificationSuite extends ScalaCheckSuite:
       empty.copy(es = empty.es.copy(snapshots = empty.es.snapshots.copy(layout = layout)))
     assertEquals(
       LeiosCertification
-        .leiosCommitteeOfTip(dijkstra)(using ShelleyBasedEra.SDijkstra)
-        .map(_.map(t => (t.committee.seats, t.threshold))),
-      Right(Some((tip.committee.seats, tip.threshold)))
+        .leiosCommitteeOfTip(dijkstra, LeiosVoteKeys.Bls)(using ShelleyBasedEra.SDijkstra)
+        .map(_.map(t => (BlsOnly.committee(t.committee).seats, t.threshold))),
+      Right(Some((BlsOnly.committee(tip.committee).seats, tip.threshold)))
     )
     val conway = NewEpochState.empty[Conway](epoch, params)
     assertEquals(
-      LeiosCertification.leiosCommitteeOfTip(conway)(using ShelleyBasedEra.SConway).map(_.isEmpty),
+      LeiosCertification
+        .leiosCommitteeOfTip(conway, LeiosVoteKeys.Bls)(using ShelleyBasedEra.SConway)
+        .map(_.isEmpty),
       Right(true)
     )
     val dijkstra11 = xyz.kd5ujc.scarab.ledger.state.Build.dijkstra(epoch, params)
     assertEquals(
       LeiosCertification
-        .leiosCommitteeOfTip(dijkstra11)(using ShelleyBasedEra.SDijkstra)
+        .leiosCommitteeOfTip(dijkstra11, LeiosVoteKeys.Bls)(using ShelleyBasedEra.SDijkstra)
         .map(_.isEmpty),
       Left(LeiosCertificationDefect.CommitteeOfNode11_1)
     )

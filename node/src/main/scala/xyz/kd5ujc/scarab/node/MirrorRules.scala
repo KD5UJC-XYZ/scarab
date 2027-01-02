@@ -423,7 +423,7 @@ final class MirrorRules[F[_]: Monad](
     Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]
   ] =
     MirrorStep.nesOf(state).traverse { nes =>
-      MirrorDijkstra.committeeBasis(nes) match
+      MirrorDijkstra.committeeBasis(nes, globals.leiosVoteKeys) match
         case Left(defect)     => Left(defect).pure[F]
         case Right(None)      => Right(None).pure[F]
         case Right(Some(key)) => seated(key._1, key._2).map(_.map(Some(_)))
@@ -439,7 +439,7 @@ final class MirrorRules[F[_]: Monad](
     * once, as the reference's ledger state holds each epoch's committee once for every reader.
     */
   private[node] def seated(
-      committee: xyz.kd5ujc.scarab.ledger.state.LeiosCommittee,
+      committee: xyz.kd5ujc.scarab.ledger.state.LeiosSeating,
       quorum: xyz.kd5ujc.scarab.codec.Rational
   ): F[Either[LeiosCertificationDefect, TipCommittee]] =
     val key = (committee, quorum)
@@ -507,20 +507,20 @@ object MirrorRules:
   final case class SeatedCommittees private (
       held: Vector[
         (
-            (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational),
+            (xyz.kd5ujc.scarab.ledger.state.LeiosSeating, xyz.kd5ujc.scarab.codec.Rational),
             TipCommittee
         )
       ]
   ):
     /** The committee seated for `basis`, if it is kept. */
     def of(
-        basis: (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational)
+        basis: (xyz.kd5ujc.scarab.ledger.state.LeiosSeating, xyz.kd5ujc.scarab.codec.Rational)
     ): Option[TipCommittee] =
       held.collectFirst { case (b, c) if b == basis => c }
 
     /** With `committee` seated for `basis` the newest, the oldest past the size let go. */
     def kept(
-        basis: (xyz.kd5ujc.scarab.ledger.state.LeiosCommittee, xyz.kd5ujc.scarab.codec.Rational),
+        basis: (xyz.kd5ujc.scarab.ledger.state.LeiosSeating, xyz.kd5ujc.scarab.codec.Rational),
         committee: TipCommittee
     ): SeatedCommittees =
       SeatedCommittees(

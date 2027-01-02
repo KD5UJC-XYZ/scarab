@@ -31,9 +31,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EpochNo,
   Hash32,
   KeyHash,
-  LeiosCommittee,
   LeiosCommitteeError,
-  LeiosCommitteeSelection,
+  LeiosSeating,
+  LeiosVoteKeys,
   ProtVer,
   SnapShot,
   SnapShots,
@@ -89,12 +89,15 @@ object Praos2:
     * header forecast seats it, and each claim decided on it seats it again (a Gap of issue 1566).
     */
   enum CommitteeSeats:
-    case Seated(seats: LeiosCommittee)
-    case OfMark(mark: SnapShot, layout: SnapShots.Layout.Leios)
+    case Seated(seats: LeiosSeating)
+    case OfMark(mark: SnapShot, layout: SnapShots.Layout.Leios, keys: LeiosVoteKeys)
 
-    def committee: Either[LeiosCommitteeError, LeiosCommittee] = this match
-      case Seated(c)            => Right(c)
-      case OfMark(mark, layout) => LeiosCommitteeSelection.ofMark(mark, layout)
+    /** The committee and its seats' voting keys, of the network's vote scheme
+      * ([[LeiosVoteKeys.markSeating]] for the mark's).
+      */
+    def committee: Either[LeiosCommitteeError, LeiosSeating] = this match
+      case Seated(c)                  => Right(c)
+      case OfMark(mark, layout, keys) => LeiosVoteKeys.markSeating(keys, mark, layout)
 
   /** The epoch queries made by tick, certification and nonce freezing. A forecast failure is no
     * verdict on the header, as the reference's PastHorizonException is not a validation refusal.

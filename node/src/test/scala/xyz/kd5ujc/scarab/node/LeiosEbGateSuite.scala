@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
+
 import cats.effect.{IO, Ref, Resource}
 import cats.mtl.{Handle, Raise, Stateful}
 import cats.syntax.all.*
@@ -256,7 +258,10 @@ class LeiosEbGateSuite extends FailsOnUncaught:
       Vote.sign(k._1, BlsFixtures.right(SeatId.fromInt(0)), BlsFixtures.rbHash(1))
     )
     val cert = BlsFixtures.right(
-      Certificate.aggregate(BlsFixtures.right(committee), Map(signed.voter -> signed.signature))
+      Certificate.aggregate(
+        BlsFixtures.right(committee),
+        Map(signed.voter -> BlsOnly.signature(signed))
+      )
     )
     val announcing = dijkstra(BigInt(5000), BigInt(0), None, Some(EbAnnouncement(eb, 100L)), None)
     val certifying =

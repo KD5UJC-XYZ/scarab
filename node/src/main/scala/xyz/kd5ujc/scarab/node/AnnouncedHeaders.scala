@@ -16,7 +16,9 @@ import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify, ReferenceBuild}
   */
 final class AnnouncedHeaders(
     byronEpochSlots: BigInt,
-    referenceBuild: ReferenceBuild = ReferenceBuild.Leios
+    referenceBuild: ReferenceBuild = ReferenceBuild.Leios,
+    override val voteScheme: xyz.kd5ujc.scarab.crypto.bls.VoteScheme =
+      xyz.kd5ujc.scarab.crypto.bls.VoteScheme.Bls
 ) extends LeiosNotify.AnnouncementReader:
   def read(header: HfcHeader): Either[DomainError, Unit] = header match
     case HfcHeader.Supported(h) => Header.fromNtN(h, byronEpochSlots, referenceBuild).void

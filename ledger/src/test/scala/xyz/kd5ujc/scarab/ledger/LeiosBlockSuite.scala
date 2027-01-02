@@ -495,4 +495,27 @@ class LeiosBlockSuite extends munit.FunSuite:
       )
     )
   }
+
+  test(
+    "the Leios build reads the vote list of Dingo's FN-DSA-512 certificate; release 11.2 refuses it"
+  ) {
+    import xyz.kd5ujc.scarab.codec.Cbor
+    import xyz.kd5ujc.scarab.crypto.bls.{BlsError, CertificateSignature, DingoFnDsaVoteVectors}
+    import xyz.kd5ujc.scarab.protocol.ReferenceBuild
+    DingoFnDsaVoteVectors.certificates.foreach { c =>
+      val node = Cbor.decode(c.cbor, Cbor.Limits.Unbounded).fold(e => fail(e.message), identity)
+      LeiosBlock.certificate(node, ReferenceBuild.Leios) match
+        case Right(read) =>
+          assertEquals(read.certificate.signers.bytes, c.signers)
+          assert(
+            read.certificate.signature match
+              case CertificateSignature.Pq(o)  => o.encoded == c.voteList
+              case CertificateSignature.Bls(_) => false
+          )
+        case Left(e) => fail(s"${c.committeeSize} seats: $e")
+      LeiosBlock.certificate(node, ReferenceBuild.Release11_2) match
+        case Left(ChainError.Decode(_, LedgerDecodeError.LeiosCertificate(_: BlsError))) => ()
+        case other => fail(s"${c.committeeSize} seats, release 11.2: $other")
+    }
+  }
 end LeiosBlockSuite

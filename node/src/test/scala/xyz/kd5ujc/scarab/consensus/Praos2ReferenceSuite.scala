@@ -71,7 +71,7 @@ class Praos2ReferenceSuite extends munit.FunSuite:
     word32(7000),
     word32(40000),
     word32(260000),
-    Praos2.CommitteeSeats.Seated(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty),
+    Praos2.CommitteeSeats.Seated(xyz.kd5ujc.scarab.ledger.state.LeiosSeating.empty),
     xyz.kd5ujc.scarab.codec.Rational.zero
   )
   private val config = Praos2.Config(

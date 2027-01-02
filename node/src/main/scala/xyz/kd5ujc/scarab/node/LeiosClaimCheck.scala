@@ -16,7 +16,7 @@ import xyz.kd5ujc.scarab.ledger.{
   LeiosCertificationDefect,
   ValidationError
 }
-import xyz.kd5ujc.scarab.ledger.state.LeiosCommittee
+import xyz.kd5ujc.scarab.ledger.state.LeiosSeating
 import xyz.kd5ujc.scarab.protocol.ChainSync
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -210,7 +210,7 @@ object LeiosClaimCheck:
       claims: Ref[F, LeiosValidClaims],
       chain: F[VolatileChain[S]],
       committee: S => F[Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]],
-      seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]],
+      seated: (LeiosSeating, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]],
       announced: F[Bytes => Option[AnnouncementFields]]
   )(header: Header, raw: Bytes, predecessor: BlockPool.Predecessor): F[Outcome] =
     certificate(header, raw).fold(Outcome.NotCertifying.pure[F])(
@@ -225,7 +225,7 @@ object LeiosClaimCheck:
       claims: Ref[F, LeiosValidClaims],
       chain: F[VolatileChain[S]],
       committee: S => F[Option[Either[LeiosCertificationDefect, Option[TipCommittee]]]],
-      seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]],
+      seated: (LeiosSeating, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]],
       announced: F[Bytes => Option[AnnouncementFields]]
   )(cert: Certificate, previous: Option[Bytes], predecessor: BlockPool.Predecessor): F[Outcome] =
     def decided(announcing: LeiosValidClaims.Announcing): F[Outcome] =

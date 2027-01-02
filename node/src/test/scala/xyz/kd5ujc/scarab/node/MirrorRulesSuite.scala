@@ -81,7 +81,7 @@ class MirrorRulesSuite extends FunSuite:
   }
 
   test("the last two committees seated are kept, the older let go once a third is seated") {
-    val committee = xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty
+    val committee = xyz.kd5ujc.scarab.ledger.state.LeiosSeating.empty
     def basis(n: Int) = (committee, xyz.kd5ujc.scarab.codec.Rational(n, n + 1))
     // each seated once: a committee is equal only to itself
     val seated = Vector(1, 2, 3).map(n =>

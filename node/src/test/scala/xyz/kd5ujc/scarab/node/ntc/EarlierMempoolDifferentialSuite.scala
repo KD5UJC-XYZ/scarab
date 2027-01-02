@@ -100,7 +100,7 @@ class EarlierMempoolDifferentialSuite
     val slot = SlotNo.fromBigInt(rc.tipSlot + 1).fold(e => fail(s"$e"), identity)
     val ticked = Sts(Tick.sts[E])(env.rules, (), at.nes, slot).fold(f => fail(f.show), identity)
     val base = PoolLedger
-      .of(EraNes.InEra(sbe, ticked), c.build)
+      .of(EraNes.InEra(sbe, ticked), c.build, xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys.Bls)
       .fold(f => fail(s"$f"), _.fold(u => fail(s"$u"), identity))
     val era = rc.era.wire
     val start = MempoolState.empty(Right(base), rc.tipSlot, None)

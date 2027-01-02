@@ -5,6 +5,7 @@ import io.circe.Json
 import io.circe.parser
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.bls.VoteScheme
 import xyz.kd5ujc.scarab.crypto.pq.{
   PqOpCerts,
   PqCrypto,
@@ -12,13 +13,14 @@ import xyz.kd5ujc.scarab.crypto.pq.{
   VrfParamsSeed,
   PqPlutusBuiltins
 }
+import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** [[GenesisPqCrypto.read]] against the cases of dingo 615343434b `config/cardano/pq.go:66-125`.
   * The seed is the one `pqnet` writes (`internal/test/devnet/pqnet/generate.go:44-45`),
   * "dingo-pq-devnet-lav-params-v1" padded with zeros.
   */
 class GenesisPqCryptoSuite extends FunSuite:
-  import GenesisPqCrypto.{Error, Key, Setting}
+  import GenesisPqCrypto.{Error, Key}
 
   private val seedHex = "64696e676f2d70712d6465766e65742d6c61762d706172616d732d7631000000"
 
@@ -148,12 +150,28 @@ class GenesisPqCryptoSuite extends FunSuite:
     }
   }
 
-  test("the settings of Dingo's that this node does not follow are refused as unsupported") {
-    def gate(field: String): Either[ConfigProblem, PqCrypto] =
-      refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", $field}""")
+  test("leiosVotes chooses the vote scheme of an enabled object, BLS otherwise") {
+    def scheme(pq: String, build: ReferenceBuild = ReferenceBuild.Leios) =
+      GenesisPqCrypto.voteScheme(genesis(pq))(using build).left.map(_.problem)
+    val enabled = s""""enabled": true, "vrfParamsSeed": "$seedHex""""
+    assertEquals(scheme(s"""{$enabled, "leiosVotes": "fn-dsa-512"}"""), Right(VoteScheme.FnDsa512))
+    assertEquals(scheme(s"""{$enabled, "leiosVotes": ""}"""), Right(VoteScheme.Bls))
+    assertEquals(scheme(s"""{$enabled}"""), Right(VoteScheme.Bls))
+    assertEquals(scheme("""{"leiosVotes": "fn-dsa-512"}"""), Right(VoteScheme.Bls))
+    assertEquals(scheme("null"), Right(VoteScheme.Bls))
     assertEquals(
-      gate(""""leiosVotes": "fn-dsa-512""""),
-      Left(ConfigProblem.GenesisPqCrypto(Error.Unsupported(Setting.FnDsaLeiosVotes)))
+      scheme(s"""{$enabled, "leiosVotes": "FN-DSA-512"}"""),
+      Left(ConfigProblem.GenesisPqCrypto(Error.UnknownLeiosVotes("FN-DSA-512")))
+    )
+    assertEquals(
+      refusal(s"""{$enabled, "leiosVotes": "fn-dsa-512"}""").map(_ => ()),
+      Right(()),
+      "the gate of a network of FN-DSA votes"
+    )
+    assertEquals(
+      scheme(s"""{$enabled, "leiosVotes": "fn-dsa-512"}""", ReferenceBuild.Release11_2),
+      Right(VoteScheme.Bls),
+      "the Haskell builds ignore the object"
     )
   }
 

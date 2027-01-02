@@ -62,6 +62,11 @@ enum BlsError:
   /** The wire value is not a well-formed vote or certificate. */
   case MalformedCbor(fault: CborFault)
 
+  /** The vote list of an FN-DSA-512 certificate would exceed the 2 MiB of its object
+    * (`pqcrypto.Encode` in `BuildPQEbCertificate`, dingo 679bebd `ledger/leios/pq.go:259-266`).
+    */
+  case VoteListTooLarge(bytes: Int)
+
 /** `VerificationError` (cardano-base c1e1ed8d `cardano-crypto-leios/src/Cardano/Crypto/
   * Leios.hs:265-282`): why `verifyLeiosCert` refuses a certificate, checked in the order of the
   * cases. A failure of the native library is no such verdict; it stays [[BlsError.Backend]].
@@ -83,6 +88,13 @@ enum VerificationError:
 
   /** Set bits select seats that have no voting key, all of them listed in seat order. */
   case SignerWithoutKey(seats: NonEmptyVector[SeatId])
+
+  /** The vote list of an FN-DSA-512 certificate is not one, or does not list the signers the
+    * bitfield sets (`decodePQVoteList`, dingo 679bebd `ledger/leios/pq.go:289-355`), checked after
+    * the bitfield's length and before the signers' keys, as `validatePQCertificate` does
+    * (`ledger/leios/manager.go:1734-1737`).
+    */
+  case MalformedVoteList(fault: VoteListFault)
 
 /** Why a CBOR value is not a well-formed `leios_vote` or `leios_certificate`. */
 enum CborFault:

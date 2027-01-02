@@ -8,6 +8,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
   LeiosCommittee,
   LeiosSeat,
+  LeiosSeatKeys,
+  LeiosSeating,
+  LeiosVoteKeys,
   NewEpochState,
   SnapShots
 }
@@ -125,9 +128,18 @@ object Capacity:
     * `threshold`, summed exactly as the reference sums its `Rational` weights.
     */
   def quorumPossible(committee: LeiosCommittee, threshold: Rational): Boolean =
-    committee.seats.iterator
-      .collect { case LeiosSeat(weight, Some(_)) => weight }
-      .foldLeft(Rational.zero)(_ + _) >= threshold
+    quorumPossible(LeiosSeating.bls(committee), threshold)
+
+  /** [[quorumPossible]] of a seating of either vote scheme: a seat of an FN-DSA-512 committee has a
+    * voting key where its pool's genesis key is honoured ([[LeiosVoteKeys.seatKeys]]).
+    */
+  def quorumPossible(seating: LeiosSeating, threshold: Rational): Boolean =
+    val keyed = seating.keys match
+      case LeiosSeatKeys.Bls =>
+        seating.committee.seats.iterator.collect { case LeiosSeat(weight, Some(_)) => weight }
+      case LeiosSeatKeys.FnDsa512(keys) =>
+        seating.committee.seats.iterator.zip(keys).collect { case (seat, Some(_)) => seat.weight }
+    keyed.foldLeft(Rational.zero)(_ + _) >= threshold
 
   /** The committee of a ticked Dijkstra state's epoch, its set snapshot's (`ssStakeSetL .
     * ssLeiosCommitteeL`), which [[ebCapacityTxMeasure]] judges. A state in the 11.1 layout, which
@@ -137,6 +149,16 @@ object Capacity:
     nes.es.snapshots.layout match
       case SnapShots.Layout.Leios(_, _, _, set) => set
       case SnapShots.Layout.Node11_1            => LeiosCommittee.empty
+
+  /** [[epochCommittee]] with its seats' voting keys on a network of `keys`
+    * ([[LeiosVoteKeys.setSeating]]). A set committee whose seats are not its pools', which the
+    * ledger does not seat, is judged as the empty committee is, no endorser block's.
+    */
+  def epochSeating(nes: NewEpochState[Dijkstra], keys: LeiosVoteKeys): LeiosSeating =
+    nes.es.snapshots.layout match
+      case l: SnapShots.Layout.Leios =>
+        LeiosVoteKeys.setSeating(keys, nes.es.snapshots, l).getOrElse(LeiosSeating.empty)
+      case SnapShots.Layout.Node11_1 => LeiosSeating.empty
 
   /** `ebCapacityTxMeasure` of Dijkstra (ouroboros-consensus a65b396b
     * `Shelley/Ledger/Mempool.hs:954-956`): what one endorser block may hold on a ticked state whose
@@ -150,8 +172,11 @@ object Capacity:
       params: ProtocolParams,
       committee: LeiosCommittee
   ): EbMeasure =
-    if quorumPossible(committee, params.leiosQuorumStakeThreshold) then
-      endorserBlockCapacity(params)
+    ebCapacityTxMeasure(params, LeiosSeating.bls(committee))
+
+  /** [[ebCapacityTxMeasure]] of a seating of either vote scheme. */
+  def ebCapacityTxMeasure(params: ProtocolParams, seating: LeiosSeating): EbMeasure =
+    if quorumPossible(seating, params.leiosQuorumStakeThreshold) then endorserBlockCapacity(params)
     else EbMeasure.zero
 
   /** `computeMempoolCapacity` under Dijkstra (ouroboros-consensus 2416493b

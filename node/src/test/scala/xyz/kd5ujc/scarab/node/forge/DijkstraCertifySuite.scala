@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node.forge
 
+import xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys
+
 import xyz.kd5ujc.scarab.consensus.leios.VersionWord16
 import xyz.kd5ujc.scarab.ledger.era.Version
 import cats.data.NonEmptyVector
@@ -348,7 +350,7 @@ class DijkstraCertifySuite extends xyz.kd5ujc.scarab.network.FailsOnUncaught:
 
   private def committeeOf(state: MirrorState): TipCommittee =
     LeiosCertification
-      .leiosCommitteeOfTip(nesOf(state))(using ShelleyBasedEra.SDijkstra)
+      .leiosCommitteeOfTip(nesOf(state), LeiosVoteKeys.Bls)(using ShelleyBasedEra.SDijkstra)
       .fold(e => fail(e.toString), _.getOrElse(fail("no committee")))
 
   /** The vote state of the announcing state's committee, with the votes of `seats` added. */

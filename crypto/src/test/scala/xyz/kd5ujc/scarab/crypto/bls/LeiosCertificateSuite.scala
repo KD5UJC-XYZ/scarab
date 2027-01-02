@@ -128,7 +128,9 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
       val ok = Signature.fromBytes(flip(cert.signature.bytes, bit)) match
         case Left(_) => false
         case Right(sig) =>
-          Certificate.verify(committee, Weight.zero, h, cert.copy(signature = sig)).isRight
+          Certificate
+            .verify(committee, Weight.zero, h, cert.copy(signature = CertificateSignature.Bls(sig)))
+            .isRight
       assert(!ok)
     }
   }
@@ -149,7 +151,7 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
       (i, h, sbit, hbit) =>
         val vote = right(Vote.sign(keys(i)._1, seatId(i), h))
         Signature.fromBytes(flip(vote.signature.bytes, sbit)).foreach { s =>
-          assert(Vote.verify(committee, vote.copy(signature = s)).isLeft)
+          assert(Vote.verify(committee, vote.copy(signature = VoteSignature.Bls(s))).isLeft)
         }
         val h2 = RbHash.fromBytes(flip(h.bytes, hbit)).get
         assert(Vote.verify(committee, vote.copy(announcingRbHash = h2)) match {
@@ -299,10 +301,13 @@ class LeiosCertificateSuite extends ScalaCheckSuite:
       assertEquals(h.signable, h.bytes)
       assertEquals(h.signable.size, RbHash.size)
       val vote = right(Vote.sign(keys(0)._1, seatId(0), h))
-      assertEquals(MinSig.verify(keys(0)._2, h.bytes, vote.signature), Right(()))
+      val signature = vote.signature match
+        case VoteSignature.Bls(s) => s
+        case VoteSignature.Pq(o)  => fail(s"a BLS vote signed as $o")
+      assertEquals(MinSig.verify(keys(0)._2, h.bytes, signature), Right(()))
       // the CBOR of the hash, which rc-2026w48 signed (ouroboros-consensus 55fd85049), does not verify
       assertEquals(
-        MinSig.verify(keys(0)._2, encoded, vote.signature),
+        MinSig.verify(keys(0)._2, encoded, signature),
         Left(BlsError.SignatureInvalid)
       )
     }

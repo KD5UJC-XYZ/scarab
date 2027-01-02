@@ -315,7 +315,7 @@ class DijkstraCrossingSuite extends munit.FunSuite:
       .fold(e => fail(e.toString), identity)
     val next = forecast(slotOf(dijkstraHeaders.head), state = state)
       .fold(e => fail(e.toString), identity)
-    val empty = Right(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty)
+    val empty = Right(xyz.kd5ujc.scarab.ledger.state.LeiosSeating.empty)
     assertEquals(atTip.committee.committee, empty, "in the tip's epoch")
     assertEquals(next.committee.committee, empty, "into the next epoch")
     assertEquals(Some(atTip.quorum), globals.ledger.dijkstra.map(_.leiosQuorumStakeThreshold))
@@ -355,7 +355,7 @@ class DijkstraCrossingSuite extends munit.FunSuite:
     do
       val view = forecast(slot, state = state)
       assert(view.isRight, s"slot ${slot.toBigInt}: $view")
-      val none = Praos2.CommitteeSeats.Seated(xyz.kd5ujc.scarab.ledger.state.LeiosCommittee.empty)
+      val none = Praos2.CommitteeSeats.Seated(xyz.kd5ujc.scarab.ledger.state.LeiosSeating.empty)
       assertEquals(view.map(_.committee), Right(none), s"slot ${slot.toBigInt}")
       assertEquals(
         view,

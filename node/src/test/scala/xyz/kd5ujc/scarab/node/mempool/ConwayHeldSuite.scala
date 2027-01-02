@@ -326,7 +326,8 @@ class ConwayHeldSuite extends FunSuite:
     val ledger = PoolLedger.of(
       xyz.kd5ujc.scarab.ledger.rules.EraNes
         .InEra(xyz.kd5ujc.scarab.ledger.state.ShelleyBasedEra.SConway, broken),
-      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1
+      xyz.kd5ujc.scarab.protocol.ReferenceBuild.Release11_1,
+      xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys.Bls
     )
     val why = ledger match
       case Right(Left(why @ xyz.kd5ujc.scarab.node.read.ConwayView.Unavailable.Params(_))) => why

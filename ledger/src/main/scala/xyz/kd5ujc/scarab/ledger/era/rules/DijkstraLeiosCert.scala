@@ -10,10 +10,13 @@ import xyz.kd5ujc.scarab.crypto.bls.{
   BlsError,
   Certificate,
   Committee,
+  FnDsaCommittee,
+  FnDsaSeat,
   RbHash,
   Seat,
   VerificationError,
   VerificationKey,
+  VotingCommittee,
   Weight
 }
 import xyz.kd5ujc.scarab.ledger.{LeiosCertificationDefect, Unsigned}
@@ -28,6 +31,9 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EraTag,
   Hash32,
   LeiosCommittee,
+  LeiosCommitteeError,
+  LeiosSeatKeys,
+  LeiosSeating,
   SlotNo,
   UnitInterval
 }
@@ -56,7 +62,7 @@ final case class LeiosCertEnv(
     currentSlotNo: SlotNo,
     announcementSlotNo: SlotNo,
     announcedInBlockHeader: Hash32,
-    leiosCommittee: Eval[Either[LeiosCertificationDefect, Committee]],
+    leiosCommittee: Eval[Either[LeiosCertificationDefect, VotingCommittee]],
     threshold: UnitInterval,
     announcementPeriodLength: Milliseconds32,
     votePeriodLength: Milliseconds32,
@@ -124,6 +130,23 @@ object DijkstraLeiosCert:
       }
       .flatMap(Committee.honoured(_).leftMap(LeiosCertificationDefect.Unaddressable(_)))
 
+  /** The committee of a seating, of its scheme: a BLS committee's keys its seats' own
+    * ([[committee]]), an FN-DSA-512 committee's its seats' pools' genesis keys
+    * ([[xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys.seatKeys]]), one per seat.
+    */
+  def committee(seating: LeiosSeating): Either[LeiosCertificationDefect, VotingCommittee] =
+    seating.keys match
+      case LeiosSeatKeys.Bls => committee(seating.committee)
+      case LeiosSeatKeys.FnDsa512(keys) =>
+        val seats = seating.committee.seats
+        Either
+          .cond(
+            keys.sizeIs == seats.size,
+            seats.zip(keys).map((seat, key) => FnDsaSeat(Weight(seat.weight), key)),
+            LeiosCertificationDefect.Seating(LeiosCommitteeError.SeatsNotOfPools)
+          )
+          .flatMap(FnDsaCommittee.honoured(_).leftMap(LeiosCertificationDefect.Unaddressable(_)))
+
   /** The length of `slot` in milliseconds (`slotLengthToMillisec (epochInfoSlotLength ei slot)`,
     * `LeiosCert.hs:111`, cardano-ledger 2db03976): the Shelley genesis's, or the Byron era's for a
     * slot of that era.
@@ -176,6 +199,10 @@ object DijkstraLeiosCert:
       )
     case VerificationError.InvalidSignature =>
       DijkstraLeiosCertPredFailure.LeiosCertInvalidSignature()
+    // Dingo's `ErrInvalidCertificate` (`validatePQCertificate`, dingo 679bebd
+    // `ledger/leios/manager.go:1734-1737`), which the reference has no case of
+    case VerificationError.MalformedVoteList(_) =>
+      DijkstraLeiosCertPredFailure.LeiosCertInvalidSignature()
 
   /** `leiosCertTransition` (`Dijkstra/Rules/LeiosCert.hs:107-142`, cardano-ledger 2db03976), in the
     * reference's order:
@@ -220,7 +247,9 @@ object DijkstraLeiosCert:
       _ <- Sts.whenFailureFree[F, DijkstraLeiosCertPredFailure[Dijkstra]](
         Sts.validating[F, DijkstraLeiosCertPredFailure[Dijkstra]](
           for
-            committee <- Sts.lift[F, LeiosCertificationDefect, Committee](env.leiosCommittee.value)
+            committee <- Sts.lift[F, LeiosCertificationDefect, VotingCommittee](
+              env.leiosCommittee.value
+            )
             rbHash <- Sts.lift[F, LeiosCertificationDefect, RbHash](
               message(env.announcedInBlockHeader)
             )

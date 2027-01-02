@@ -162,6 +162,19 @@ object PqObject:
       )
     yield new PqObject(algorithm, kind, bytes)
 
+  /** `Encode` (gouroboros bf8e7766 `pqcrypto/object.go:185-195`): the header of version 1, the
+    * scheme's identifier and the kind, then `body`, which must be of the size the scheme gives that
+    * kind.
+    */
+  def of(algorithm: PqAlgorithm, kind: PqKind, body: Bytes): Either[Malformed, PqObject] =
+    val header = Array[Byte](
+      Version.toByte,
+      (algorithm.id >>> 8).toByte,
+      algorithm.id.toByte,
+      kind.tag.toByte
+    )
+    parseAs(Bytes.wrap(header) ++ body, kind)
+
   /** `DecodeAs`: [[parse]], and the object must be of `kind`. */
   def parseAs(bytes: Bytes, kind: PqKind): Either[Malformed, PqObject] =
     parse(bytes).flatMap(o => Either.cond(o.kind == kind, o, Malformed.OtherKind(o.kind, kind)))

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
+import xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys
+
 import cats.Id
 import cats.effect.IO
 import cats.effect.testkit.TestControl
@@ -155,11 +158,12 @@ class LeiosVoteElectionsSuite extends FailsOnUncaught:
       .fold(f => fail(s"block ${first.header.blockNo} refused: ${f.reason}"), identity)
     val seated = xyz.kd5ujc.scarab.consensus.state.MirrorStep
       .nesOf(after)
-      .map(MirrorDijkstra.committeeBasis) match
+      .map(MirrorDijkstra.committeeBasis(_, LeiosVoteKeys.Bls)) match
       case Some(Right(Some((committee, quorum)))) =>
         LeiosCertification.tipCommittee(committee, quorum).fold(d => fail(d.message), identity)
       case other => fail(s"no committee after the first Dijkstra block: $other")
-    def seats(t: TipCommittee) = t.committee.seats.map(s => (s.weight, s.key.map(_.bytes)))
+    def seats(t: TipCommittee) =
+      BlsOnly.committee(t.committee).seats.map(s => (s.weight, s.key.map(_.bytes)))
     electionRead(202) match
       case Right(VoteElection.Leios(committee, _)) =>
         // this chain's pools register no voting key before its first Dijkstra epoch, so both seat

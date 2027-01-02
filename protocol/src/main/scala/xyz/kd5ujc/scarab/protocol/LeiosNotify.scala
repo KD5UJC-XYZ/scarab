@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.protocol
 
 import cats.syntax.all.*
-import xyz.kd5ujc.scarab.crypto.bls.Vote
+import xyz.kd5ujc.scarab.crypto.bls.{Vote, VoteScheme}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError, Value}
 
 import LeiosWire.*
@@ -40,6 +40,9 @@ object LeiosNotify:
       * era's decoder reads it; that decoder's refusal otherwise.
       */
     def read(header: HfcHeader): Either[DomainError, Unit]
+
+    /** The scheme of the network's Leios votes, whose signatures a `MsgLeiosVotes` carries. */
+    def voteScheme: VoteScheme = VoteScheme.Bls
 
   /** `byteLimitsLeiosNotify` (ouroboros-consensus a65b396b
     * `Ouroboros/Consensus/MiniProtocol/LeiosNotify/Type.hs:203-210`): `smallByteLimit`, 65,535

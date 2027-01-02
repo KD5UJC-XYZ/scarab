@@ -2,7 +2,7 @@
 package xyz.kd5ujc.scarab.node
 
 import cats.data.NonEmptyVector
-import cats.effect.{Outcome, Ref, Resource, Temporal}
+import cats.effect.{Async, Outcome, Ref, Resource, Sync, Temporal}
 import cats.effect.std.{Queue, Supervisor}
 import cats.mtl.Raise
 import cats.syntax.all.*
@@ -27,7 +27,8 @@ import xyz.kd5ujc.scarab.consensus.leios.{
   VotingKey,
   WhetherContinue
 }
-import xyz.kd5ujc.scarab.crypto.bls.{RbHash, Vote, Weight}
+import xyz.kd5ujc.scarab.crypto.bls.{FnDsaVotes, RbHash, SeatId, Vote, Weight}
+import xyz.kd5ujc.scarab.crypto.pq.jvm.FnDsaSign
 import xyz.kd5ujc.scarab.protocol.EbPoint
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
@@ -176,7 +177,7 @@ object LeiosVotingRun:
       env: LeiosVoterEnv[F, E],
       voting: Option[Voting[F]],
       trace: LeiosKernelEvent[E] => F[Unit]
-  )(using F: Temporal[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
+  )(using F: Async[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
     voting match
       case None => trace(LeiosKernelEvent.VotingDisabled)
       case Some(Voting(keys, acquired)) =>
@@ -342,7 +343,7 @@ object LeiosVotingRun:
       env: LeiosVoterEnv[F, E],
       trace: LeiosKernelEvent[E] => F[Unit],
       current: SignallingRef[F, Option[CurrentRound]]
-  )(using F: Temporal[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
+  )(using F: Async[F], defect: Raise[F, LeiosVotingDefect]): F[Unit] =
     // `awaitCurrent` (`:361-365`)
     val awaitCurrent: F[Option[CurrentRound]] =
       current.discrete.collect { case Some(c @ CurrentRound(_, _, _, None)) => c }.head.compile.last
@@ -423,21 +424,35 @@ object LeiosVotingRun:
     * election slot, committee and window (`castVotes`' `results`, `Voting.hs:490-503` at a65b396b).
     */
   private def cast[F[_], E](env: LeiosVoterEnv[F, E], c: CurrentRound)(using
-      F: Temporal[F],
+      F: Async[F],
       defect: Raise[F, LeiosVotingDefect]
   ): F[NonEmptyVector[(Vote, AddVoteResult)]] =
     val view = c.election.view
     c.election.seats.traverse { (key, seat) =>
-      Vote.sign(key.secret, seat, c.announcing) match
-        case Left(cause) =>
-          defect.raise[LeiosVotingDefect, (Vote, AddVoteResult)](
-            LeiosVotingDefect.Signing(seat, cause)
-          )
+      signed(key, seat, c.announcing).flatMap {
+        case Left(cause) => defect.raise[LeiosVotingDefect, (Vote, AddVoteResult)](cause)
         case Right(vote) =>
           env
             .addVote(AcceptedVote(vote, c.point.slot, view.committee, c.election.window))
             .map(vote -> _)
+      }
     }
+
+  /** The vote of `seat` for `announcing` under `key`: BLS's deterministic, or FN-DSA-512's with 40
+    * bytes of the platform's strong random source, as Dingo signs with the operating system's
+    * (`fndsa.Sign(nil, ...)`, dingo 679bebd `ledger/leios/pq.go:111-117`).
+    */
+  private def signed[F[_]](key: VotingKey, seat: SeatId, announcing: RbHash)(using
+      F: Sync[F]
+  ): F[Either[LeiosVotingDefect, Vote]] = key match
+    case VotingKey.Bls(secret, _) =>
+      F.pure(Vote.sign(secret, seat, announcing).leftMap(LeiosVotingDefect.Signing(seat, _)))
+    case VotingKey.FnDsa(k) =>
+      F.delay(java.security.SecureRandom())
+        .flatMap(FnDsaSign.Entropy.draw[F](_))
+        .map(
+          FnDsaVotes.vote(k, seat, announcing, _).leftMap(LeiosVotingDefect.FnDsaSigning(seat, _))
+        )
 
   /** Whether the vote state added the vote (`isAdded`, `Voting.hs:510-512` at a65b396b). */
   private def added(answer: AddVoteResult): Boolean = answer match

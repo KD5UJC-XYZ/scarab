@@ -65,7 +65,8 @@ import xyz.kd5ujc.scarab.ledger.era.rules.{
 import xyz.kd5ujc.scarab.ledger.rules.{EraBlock, EraNes, Globals}
 import xyz.kd5ujc.scarab.ledger.state.{
   Dijkstra,
-  LeiosCommittee,
+  LeiosSeating,
+  LeiosVoteKeys,
   NewEpochState,
   NodeExtras,
   ShelleyBasedEra,
@@ -189,9 +190,10 @@ private[node] object MirrorDijkstra:
     * Dijkstra: what [[MirrorRules]] keeps a committee by.
     */
   def committeeBasis(
-      nes: EraNes
-  ): Either[LeiosCertificationDefect, Option[(LeiosCommittee, Rational)]] = nes match
-    case i: EraNes.InEra[e] => LeiosCertification.committeeBasis(i.nes)(using i.era)
+      nes: EraNes,
+      keys: LeiosVoteKeys
+  ): Either[LeiosCertificationDefect, Option[(LeiosSeating, Rational)]] = nes match
+    case i: EraNes.InEra[e] => LeiosCertification.committeeBasis(i.nes, keys)(using i.era)
 
   /** The inputs of transactions, at every level, whose stored outputs the rules read: the keys of
     * an endorser block's closure, each transaction's own (`leiosClosureTxKeySets`, which is
@@ -529,7 +531,7 @@ private[node] object MirrorDijkstra:
   ): DijkstraBlockRun.Body =
     DijkstraBlockRun.program(
       env.globals,
-      DijkstraBbody.mkDijkstraBlockEnv(ticked),
+      DijkstraBbody.mkDijkstraBlockEnv(ticked, env.globals.ledger.leiosVoteKeys),
       block,
       env.context.systemStart,
       env.context.epochInfo,

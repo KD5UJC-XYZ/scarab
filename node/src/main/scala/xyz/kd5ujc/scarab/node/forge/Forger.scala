@@ -2256,7 +2256,8 @@ final class Forger[F[_]: Async, S](
     */
   private def endorserLimit(params: ProtocolParams, nes: NewEpochState[Dijkstra]): F[EbMeasure] =
     onForgedEb.fold(F.pure(EbMeasure.zero)) { _ =>
-      val capacity = Capacity.ebCapacityTxMeasure(params, Capacity.epochCommittee(nes))
+      val capacity =
+        Capacity.ebCapacityTxMeasure(params, Capacity.epochSeating(nes, globals.leiosVoteKeys))
       ebCapacityScale.map(_.apply(capacity))
     }
 

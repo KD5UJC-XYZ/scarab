@@ -4,7 +4,16 @@ package xyz.kd5ujc.scarab.protocol
 import cats.data.StateT
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.bls.{BlsError, CborFault, RbHash, SeatId, Signature, Vote}
+import xyz.kd5ujc.scarab.crypto.bls.{
+  BlsError,
+  CborFault,
+  RbHash,
+  SeatId,
+  Signature,
+  Vote,
+  VoteScheme,
+  VoteSignature
+}
 
 import LeiosNotify.{Message, State}
 import LeiosWord.{Word16, Word32, Word64}
@@ -28,9 +37,12 @@ private[protocol] object LeiosNotifyDecoder:
     * the seat a `Word16` of any head width, and the signature `decodeFixedSized` (48 bytes,
     * decompressed, on the curve, the identity included, its subgroup left to verification:
     * [[Signature.decoded]], cardano-base 3446787a `cardano-crypto-class/src/Cardano/Crypto/DSIGN/
-    * BLS12381/Internal.hs:509-517`). `raw` is the vote's whole item as it came.
+    * BLS12381/Internal.hs:509-517`). `raw` is the vote's whole item as it came. On a network of
+    * FN-DSA-512 votes the signature is read as gouroboros reads every vote's (bf8e7766
+    * `ledger/common/leios.go:320-333`): a signature object of a scheme other than KES's, or those
+    * 48 bytes ([[VoteSignature.decoded]]).
     */
-  private def vote(index: Int): Decoder[(Vote, Bytes)] =
+  private def vote(index: Int, scheme: VoteScheme): Decoder[(Vote, Bytes)] =
     for
       start <- position
       fields <- record(3, malformed(index, CborFault.NotAnArray))(
@@ -51,7 +63,9 @@ private[protocol] object LeiosNotifyDecoder:
       decoded <- StateT.liftF[Result, Cursor, Vote](
         (
           SeatId.fromInt(seat.toInt),
-          Signature.decoded(signature)
+          scheme match
+            case VoteScheme.Bls      => Signature.decoded(signature).map(VoteSignature.Bls(_))
+            case VoteScheme.FnDsa512 => VoteSignature.decoded(signature)
         ).mapN(Vote(rbHash, _, _)).leftMap(LeiosWireError.BadVote(index, _))
       )
     yield decoded -> raw
@@ -85,10 +99,11 @@ private[protocol] object LeiosNotifyDecoder:
   private def votesStep(
       framing: Framing,
       size: Option[BigInt],
-      read: Entries[(Vote, Bytes)]
+      read: Entries[(Vote, Bytes)],
+      scheme: VoteScheme
   ): Decoder[Either[Checkpoint, Message]] =
     collectionStep(7, LeiosField.Votes, LeiosNotify.MaxVotesPerMessage, size, read)((index, _) =>
-      vote(index)
+      vote(index, scheme)
     ).flatMap {
       case Left(entries)           => pure(Left(Checkpoint.Votes(framing, size, entries)))
       case Right(vs) if vs.isEmpty => fail(LeiosWireError.NoVotes)
@@ -151,27 +166,27 @@ private[protocol] object LeiosNotifyDecoder:
 
   /** A message of `state` read on from the checkpoint `at` of a shorter prefix of `input`. */
   def resumed(state: State, at: (Checkpoint, Int), input: Bytes)(using
-      LeiosNotify.AnnouncementReader
+      reader: LeiosNotify.AnnouncementReader
   ): Resumed[Checkpoint, Message] =
-    resume(at._1, at._2, input)(step(state, announcement))
+    resume(at._1, at._2, input)(step(state, announcement, reader.voteScheme))
 
   /** The client's messages, of Idle, which carry no header: the server reads them with no reader of
     * one.
     */
   def decodeIdle(input: Bytes): Result[(Message, Int)] =
     resume(Checkpoint.Frame, 0, input)(
-      step(State.Idle, fail(LeiosWireError.NotAdmitted(4)))
+      step(State.Idle, fail(LeiosWireError.NotAdmitted(4)), VoteScheme.Bls)
     ) match
       case Resumed.Short(_, _)  => Left(LeiosWireError.Incomplete)
       case Resumed.Done(result) => result
 
   /** One step of a message of `state` from `stage`: the frame, or one vote. */
-  private def step(state: State, announced: => Decoder[Message])(
+  private def step(state: State, announced: => Decoder[Message], scheme: VoteScheme)(
       stage: Checkpoint
   ): Decoder[Either[Checkpoint, Message]] =
     stage match
       case Checkpoint.Frame                => frame(state, announced)
-      case Checkpoint.Votes(f, size, read) => votesStep(f, size, read)
+      case Checkpoint.Votes(f, size, read) => votesStep(f, size, read, scheme)
       case Checkpoint.Close(f, key, expected, message) =>
         closed(f, key, expected).as(Right(message))
 

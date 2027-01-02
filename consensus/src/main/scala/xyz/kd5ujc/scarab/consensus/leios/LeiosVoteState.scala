@@ -7,12 +7,11 @@ import xyz.kd5ujc.scarab.consensus.leios.LeiosOrders.rbHashOrdering
 import xyz.kd5ujc.scarab.crypto.bls.{
   BlsError,
   Certificate,
-  Committee,
   RbHash,
-  Seat,
   SeatId,
-  Signature,
   Vote,
+  VoteSignature,
+  VotingCommittee,
   Weight
 }
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
@@ -37,13 +36,13 @@ object VoteInvalid:
     * but a failure of the native library, which is no verdict on the vote.
     */
   def validate(
-      committee: Committee,
+      committee: VotingCommittee,
       vote: Vote
   ): Either[BlsError.Backend, Either[VoteInvalid, Weight]] =
-    committee.seat(vote.voter) match
-      case None                => Right(Left(SignerNotInCommittee))
-      case Some(Seat(_, None)) => Right(Left(SignerHasNoKey))
-      case Some(Seat(weight, Some(_))) =>
+    committee.seatWeight(vote.voter) match
+      case None             => Right(Left(SignerNotInCommittee))
+      case Some((_, false)) => Right(Left(SignerHasNoKey))
+      case Some((weight, true)) =>
         Vote.verify(committee, vote) match
           case Right(_)                       => Right(Right(weight))
           case Left(native: BlsError.Backend) => Left(native)
@@ -101,7 +100,7 @@ final case class VoteAggregationDefect(rbHash: RbHash, cause: BlsError)
   * seats counted, which `voters` already holds.
   */
 final case class PointVotes(
-    voters: Map[SeatId, (Weight, Signature)],
+    voters: Map[SeatId, (Weight, VoteSignature)],
     total: Weight,
     certificate: Option[Certificate],
     election: Option[Word64]
@@ -202,7 +201,7 @@ final case class LeiosVoteState private (
   def add(
       vote: Vote,
       weight: Weight,
-      committee: Committee,
+      committee: VotingCommittee,
       threshold: Weight,
       election: Option[Word64] = None,
       validUntil: Option[BigInt] = None
@@ -234,7 +233,7 @@ final case class LeiosVoteState private (
           case Some(cert) => Right(Some(cert))
           case None if Ordering[Weight].gteq(total, threshold) =>
             Certificate
-              .aggregateLeiosCert(committee, voters.view.mapValues(_._2).toMap)
+              .ofVotes(committee, voters.view.mapValues(_._2).toMap)
               .left
               .map(VoteAggregationDefect(rbHash, _))
               .map(Some(_))

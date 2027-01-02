@@ -169,7 +169,11 @@ class PastHorizonReferenceSuite extends FunSuite:
     val slot = SlotNo.fromBigInt(r.tip + 1).fold(e => fail(e.toString), identity)
     val ticked = Sts(Tick.sts[E])(env.rules, (), nes, slot).fold(e => fail(e.show), identity)
     val ledger = PoolLedger
-      .of(xyz.kd5ujc.scarab.ledger.rules.EraNes.InEra(sbe, ticked), setup.globals.referenceBuild)
+      .of(
+        xyz.kd5ujc.scarab.ledger.rules.EraNes.InEra(sbe, ticked),
+        setup.globals.referenceBuild,
+        setup.globals.leiosVoteKeys
+      )
       .fold(f => fail(s"$f"), _.fold(u => fail(s"$u"), identity))
     val pool = MempoolState.empty(Right(ledger), r.tip, None)
     LocalSubmission

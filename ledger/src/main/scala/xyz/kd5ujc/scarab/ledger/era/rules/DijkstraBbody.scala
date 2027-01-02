@@ -6,7 +6,7 @@ import cats.data.Chain
 import cats.mtl.{Ask, Raise, Stateful, Tell}
 import cats.syntax.all.*
 import scala.annotation.unused
-import xyz.kd5ujc.scarab.crypto.bls.Committee
+import xyz.kd5ujc.scarab.crypto.bls.VotingCommittee
 import xyz.kd5ujc.scarab.ledger.{
   LedgerDefect,
   LedgerFailure,
@@ -24,6 +24,8 @@ import xyz.kd5ujc.scarab.ledger.state.{
   EbAnnouncement,
   EpochNo,
   LeiosCommittee,
+  LeiosSeating,
+  LeiosVoteKeys,
   NewEpochState,
   SnapShots,
   UnitInterval
@@ -46,7 +48,7 @@ import xyz.kd5ujc.scarab.plutus.{ScriptDecoder, ScriptEvaluator}
 final case class DijkstraBbodyEnv(
     bbodyPp: PParams[Dijkstra],
     bbodyAccount: ChainAccountState,
-    leiosCommittee: Eval[Either[LeiosCertificationDefect, Committee]]
+    leiosCommittee: Eval[Either[LeiosCertificationDefect, VotingCommittee]]
 )
 
 object DijkstraBbodyEnv:
@@ -57,6 +59,16 @@ object DijkstraBbodyEnv:
       pp: PParams[Dijkstra],
       account: ChainAccountState,
       seated: Either[LeiosCertificationDefect, LeiosCommittee]
+  ): DijkstraBbodyEnv =
+    seating(pp, account, seated.map(LeiosSeating.bls))
+
+  /** The environment of the parameters, the account and a seating of either scheme, decoded where
+    * LEIOSCERT reads it ([[DijkstraLeiosCert.committee]]), once.
+    */
+  def seating(
+      pp: PParams[Dijkstra],
+      account: ChainAccountState,
+      seated: Either[LeiosCertificationDefect, LeiosSeating]
   ): DijkstraBbodyEnv =
     DijkstraBbodyEnv(pp, account, Eval.later(seated.flatMap(DijkstraLeiosCert.committee)))
 
@@ -106,8 +118,26 @@ object DijkstraBbody:
     * where LEIOSCERT reads it ([[DijkstraLeiosCert.committee]]). A caller that keeps committees
     * decoded gives its own instead.
     */
-  def mkDijkstraBlockEnv(nes: NewEpochState[Dijkstra]): DijkstraBbodyEnv =
-    DijkstraBbodyEnv.of(nes.es.ls.utxo.gov.cgsCurPParams, nes.es.chainAccount, setCommittee(nes))
+  def mkDijkstraBlockEnv(nes: NewEpochState[Dijkstra], keys: LeiosVoteKeys): DijkstraBbodyEnv =
+    DijkstraBbodyEnv.seating(
+      nes.es.ls.utxo.gov.cgsCurPParams,
+      nes.es.chainAccount,
+      setSeating(nes, keys)
+    )
+
+  /** The seating of the set snapshot's committee ([[setCommittee]]) on a network of `keys`
+    * ([[LeiosVoteKeys.setSeating]]).
+    */
+  def setSeating(
+      nes: NewEpochState[Dijkstra],
+      keys: LeiosVoteKeys
+  ): Either[LeiosCertificationDefect, LeiosSeating] =
+    nes.es.snapshots.layout match
+      case l: SnapShots.Layout.Leios =>
+        LeiosVoteKeys
+          .setSeating(keys, nes.es.snapshots, l)
+          .leftMap(LeiosCertificationDefect.Seating(_))
+      case SnapShots.Layout.Node11_1 => Left(LeiosCertificationDefect.CommitteeOfNode11_1)
 
   /** `dijkstraBbodyTransition` (`Dijkstra/Rules/Bbody.hs:404-494`, cardano-ledger df9c5805), every
     * failure recorded and injected into BBODY's ([[InjectBbodyFailure]]), in the reference's order:

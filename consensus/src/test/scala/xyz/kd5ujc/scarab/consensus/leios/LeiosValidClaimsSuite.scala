@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.consensus.leios
 
+import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
+
 import munit.ScalaCheckSuite
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
@@ -102,7 +104,7 @@ class LeiosValidClaimsSuite extends ScalaCheckSuite:
   private def certify(over: RbHash, signers: Set[Int]): Certificate =
     right(
       Certificate.aggregate(
-        committee.committee,
+        BlsOnly.committee(committee.committee),
         signers
           .map(i => right(SeatId.fromInt(i)) -> right(MinSig.sign(keys(i)._1, over.signable)))
           .toMap

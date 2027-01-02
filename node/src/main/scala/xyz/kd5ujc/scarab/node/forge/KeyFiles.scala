@@ -9,7 +9,7 @@ import java.nio.file.{Files, Path}
 import scala.util.control.Exception.allCatch
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.consensus.leios.VotingKey
-import xyz.kd5ujc.scarab.crypto.bls.SecretKey
+import xyz.kd5ujc.scarab.crypto.bls.{FnDsaVotes, SecretKey}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.crypto.kes.{KesSigningKey, Sum6KesSigning}
 import xyz.kd5ujc.scarab.ledger.{ForgeError, ForgeKeyProblem, Header, KeyShape}
@@ -83,6 +83,13 @@ object KeyFiles:
     */
   val BlsSigningKeyType = "BlsSigningKey_bls12-381-BLS-Signature-Minimal-Signature-Size"
 
+  /** The envelope type Dingo's pqnet writes for an FN-DSA-512 voting key, its `cborHex` the CBOR
+    * byte string of the key's 32-byte seed (dingo 679bebd `internal/test/devnet/pqnet/
+    * classical.go:282-302`, read by `ledger/leios/keys.go:206-208`, which takes any type that holds
+    * `fn-dsa` in any case; this reader takes that one type).
+    */
+  val FnDsaVoteSigningKeyType = "FN-DSA-512 Leios Signing Key"
+
   /** The type and the decoded CBOR of an envelope's text. */
   def envelope(file: String, text: String): Either[ForgeError, (String, Bytes)] =
     def bad(reason: ForgeKeyProblem) = ForgeError.KeyFile(file, reason)
@@ -145,12 +152,36 @@ object KeyFiles:
     * the single envelope's, as there. An empty array is no key, so the node does not vote.
     */
   def blsSigningKeys(file: String, text: String): Either[ForgeError, Vector[SecretKey]] =
+    envelopes(file, text).flatMap(_.traverse((typ, raw) => blsSigningKey(file, typ, raw)))
+
+  /** The envelopes of a `--shelley-bls-key` text: a JSON array of them, or else one. */
+  private def envelopes(file: String, text: String): Either[ForgeError, Vector[(String, Bytes)]] =
     val asArray = parser.parse(text).toOption.flatMap(_.asArray).flatMap { items =>
       items.traverse(item => envelope(file, item.noSpaces).toOption)
     }
-    asArray
-      .fold(envelope(file, text).map(Vector(_)))(Right(_))
-      .flatMap(_.traverse((typ, raw) => blsSigningKey(file, typ, raw)))
+    asArray.fold(envelope(file, text).map(Vector(_)))(Right(_))
+
+  /** The voting keys of a `--shelley-bls-key` text, each of the scheme its envelope's type names: a
+    * BLS signing key ([[BlsSigningKeyType]]), or the seed of an FN-DSA-512 voting key of Dingo's
+    * post-quantum prototype ([[FnDsaVoteSigningKeyType]], `NewPQVoteSigningKey`, dingo 679bebd
+    * `ledger/leios/pq.go:65-91`). Any other type is refused as not the BLS type.
+    */
+  def votingKeys(file: String, text: String): Either[ForgeError, Vector[VotingKey]] =
+    envelopes(file, text).flatMap(_.traverse { (typ, raw) =>
+      if typ == FnDsaVoteSigningKeyType then
+        byteString(file, raw).flatMap(seed =>
+          FnDsaVotes.SigningKey
+            .fromSeed(seed)
+            .bimap(
+              e => ForgeError.KeyFile(file, ForgeKeyProblem.FnDsaVoteKey(e)),
+              VotingKey.FnDsa(_)
+            )
+        )
+      else
+        blsSigningKey(file, typ, raw).flatMap(
+          VotingKey.of(_).leftMap(e => ForgeError.KeyFile(file, ForgeKeyProblem.Bls(e)))
+        )
+    })
 
   private def blsSigningKey(file: String, typ: String, raw: Bytes): Either[ForgeError, SecretKey] =
     for
@@ -190,10 +221,7 @@ object KeyFiles:
         .leftMap(e =>
           ForgeError.KeyFile(name, ForgeKeyProblem.Json(io.circe.ParsingFailure("not UTF-8", e)))
         )
-      secrets <- blsSigningKeys(name, text)
-      keys <- secrets.traverse(k =>
-        VotingKey.of(k).leftMap(e => ForgeError.KeyFile(name, ForgeKeyProblem.Bls(e)))
-      )
+      keys <- votingKeys(name, text)
     yield keys
 
   /** The voting keys of a `--shelley-bls-key` file, read. */

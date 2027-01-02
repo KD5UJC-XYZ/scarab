@@ -365,7 +365,7 @@ private[node] final class Praos2Headers private ():
         case _: CrossingForecastFailure.OutsideForecastRange => Unforecast.Horizon
         case other @ (_: CrossingForecastFailure.Translation |
             _: CrossingForecastFailure.Parameter | _: CrossingForecastFailure.Vocabulary |
-            CrossingForecastFailure.CommitteeOfNode11_1) =>
+            CrossingForecastFailure.CommitteeOfNode11_1 | _: CrossingForecastFailure.Seating) =>
           Unforecast.View(other)
     val unread = (e: HeaderStructureProblem) => Unforecast.Unread(e)
     ledger.era match

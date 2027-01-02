@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.node
 
+import xyz.kd5ujc.scarab.crypto.bls.BlsOnly
+import xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys
+
 import cats.data.NonEmptyVector
 import cats.effect.{IO, Ref}
 import java.nio.file.{Files, Path}
@@ -114,7 +117,7 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
     case other => fail(s"no Shelley-based ledger: $other")
   private lazy val tip: TipCommittee =
     LeiosCertification
-      .leiosCommitteeOfTip(anchorNes)(using ShelleyBasedEra.SDijkstra)
+      .leiosCommitteeOfTip(anchorNes, LeiosVoteKeys.Bls)(using ShelleyBasedEra.SDijkstra)
       .fold(e => fail(e.toString), _.getOrElse(fail("no committee in Dijkstra")))
 
   private def rbHash(b: Bytes): RbHash = RbHash.fromBytes(b).getOrElse(fail("not 32 bytes"))
@@ -215,8 +218,13 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
     val keyless = TipCommittee(
       xyz.kd5ujc.scarab.crypto.bls.Committee
         .honoured(
-          tip.committee.seats
-            .updated(first.index, tip.committee.seats(first.index).copy(key = None))
+          BlsOnly
+            .committee(tip.committee)
+            .seats
+            .updated(
+              first.index,
+              BlsOnly.committee(tip.committee).seats(first.index).copy(key = None)
+            )
         )
         .fold(e => fail(e.toString), identity),
       tip.threshold
@@ -260,7 +268,7 @@ class LeiosCertificateFixtureSuite extends FailsOnUncaught:
   ):
     val header = headers(3)
     val (seats, quorum) = LeiosCertification
-      .committeeBasis(anchorNes)(using ShelleyBasedEra.SDijkstra)
+      .committeeBasis(anchorNes, LeiosVoteKeys.Bls)(using ShelleyBasedEra.SDijkstra)
       .fold(e => fail(e.toString), _.getOrElse(fail("no committee in Dijkstra")))
     val weight = check(cert).toOption.flatMap(_.toOption).map(_.weight).getOrElse(fail("weight"))
     val above = weight.value + Rational(1, BigInt(10).pow(30))

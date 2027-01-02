@@ -304,7 +304,9 @@ class ReferenceRefusalSuite extends FunSuite:
         .fromBigInt(rc.tipSlot + 1)
         .leftMap(e => ReplayProblem.Tick(TickFailure.Vocab(e)))
       ticked <- Sts(Tick.sts[E])(env.rules, (), at.nes, slot).leftMap(ReplayProblem.Tick(_))
-      of <- PoolLedger.of(EraNes.InEra(era, ticked), rules).leftMap(ReplayProblem.Pool(_))
+      of <- PoolLedger
+        .of(EraNes.InEra(era, ticked), rules, xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys.Bls)
+        .leftMap(ReplayProblem.Pool(_))
       ledger <- of.leftMap(ReplayProblem.NoLedger(_))
       pool <- admitted(MempoolState.empty(Right(ledger), rc.tipSlot, None), rc, env, rc.era.wire)
     yield submitted(pool, rc, env, rc.era.wire)

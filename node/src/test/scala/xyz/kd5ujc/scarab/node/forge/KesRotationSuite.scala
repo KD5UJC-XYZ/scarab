@@ -1582,7 +1582,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
     s"""{"type": "${KeyFiles.BlsSigningKeyType}", "description": "", "cborHex": "${bstr(
         blsKey(n).toBytes
       )}"}"""
-  private def votingOf(c: HotKeys.Signer): Vector[Bytes] = c.voting.map(_.verification.bytes)
+  private def votingOf(c: HotKeys.Signer): Vector[Bytes] = c.voting.map(_.verificationBytes)
   private def verificationOf(n: Int): Bytes =
     BlsFixtures
       .right(BlsVerification.derive(blsKey(n)))
@@ -1599,7 +1599,7 @@ class KesRotationSuite extends CatsEffectSuite with FailsOnUncaught with ForgeFi
           case Right(KesFiles.Reread.Found(found, _, voting)) =>
             found.kes.forget()
             assertEquals(
-              voting.map(_.verification.bytes),
+              voting.map(_.verificationBytes),
               Vector(verificationOf(1), verificationOf(2))
             )
           case other => fail(s"expected the credentials, found $other")

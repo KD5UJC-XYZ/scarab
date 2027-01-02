@@ -8,7 +8,7 @@ import xyz.kd5ujc.scarab.codec.Rational
 import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.leios.{LeiosPeriods, TipCommittee, VoteElection}
 import xyz.kd5ujc.scarab.ledger.{HeaderDefect, HeaderError, LeiosCertificationDefect, Praos2Defect}
-import xyz.kd5ujc.scarab.ledger.state.LeiosCommittee
+import xyz.kd5ujc.scarab.ledger.state.LeiosSeating
 import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
 
 /** The elections the node's LeiosNotify clients judge votes by (`checkLeiosVotes`,
@@ -21,7 +21,7 @@ import xyz.kd5ujc.scarab.protocol.LeiosWord.Word64
   */
 final class LeiosVoteElections[F[_]: Monad] private (
     held: Ref[F, LeiosVoteElections.Held],
-    seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]]
+    seated: (LeiosSeating, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]]
 ):
   /** The election of `slot` as `imm` forecasts it, read once for each immutable tip. */
   def of(imm: LeiosImmutableTip, slot: Word64): F[LeiosVoteElections.Read] =
@@ -43,7 +43,7 @@ object LeiosVoteElections:
   val Bound: Int = 64
 
   def create[F[_]: Sync](
-      seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]]
+      seated: (LeiosSeating, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]]
   ): F[LeiosVoteElections[F]] =
     Ref.of[F, Held](Held(None, Map.empty)).map(new LeiosVoteElections(_, seated))
 
@@ -79,7 +79,7 @@ object LeiosVoteElections:
     */
   private[node] def seat[F[_]: Monad](
       election: Either[Defect, VoteElection[Praos2.LedgerView]],
-      seated: (LeiosCommittee, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]]
+      seated: (LeiosSeating, Rational) => F[Either[LeiosCertificationDefect, TipCommittee]]
   ): F[Read] = election match
     case Left(defect)                       => Left(defect).pure[F]
     case Right(VoteElection.WithoutLeios)   => Right(VoteElection.WithoutLeios).pure[F]

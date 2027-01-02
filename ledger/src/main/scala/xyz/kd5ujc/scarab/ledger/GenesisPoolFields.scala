@@ -4,7 +4,13 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{ACursor, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Node, Value}
-import xyz.kd5ujc.scarab.crypto.bls.{BlsError, ProofOfPossession, VerificationKey}
+import xyz.kd5ujc.scarab.crypto.bls.{
+  BlsError,
+  FnDsaVotes,
+  ProofOfPossession,
+  VerificationKey,
+  VoteScheme
+}
 import xyz.kd5ujc.scarab.ledger.json.{
   BoundedRatio,
   FromJson,
@@ -34,6 +40,9 @@ object GenesisPoolFields:
 
     /** A field of Dingo's `leiosKey` that is not standard base64 with padding. */
     case Base64Text(field: String, value: String)
+
+    /** A key of `staking.pools` that is not a pool's key hash. */
+    case PoolId(value: String)
     def message: String = this match
       // the value may nest without a limit ([[JsonPreview]])
       case Port(value, cause) => s"Port(${JsonPreview.of(value)},$cause)"
@@ -81,15 +90,91 @@ object GenesisPoolFields:
     * (cardano-base 3446787a), each kept as its point's own encoding.
     */
   def blsKey(layout: StateLayout, j: Json): Either[ConfigError, state.PoolParamsBlsKey] =
+    blsKey(layout, VoteScheme.Bls, j)
+
+  /** The BLS voting key of the genesis pool `j` on a network of votes of `scheme`: on a BLS network
+    * as [[blsKey]] reads it; on an FN-DSA-512 network Dingo's `leiosKey` is the pool's FN-DSA-512
+    * key, which the pool state cannot hold ([[fnDsaVoteKeys]]), so the pool holds no BLS key, and a
+    * pool without one holds the `blsKey` it has, which seats it keyless
+    * ([[state.LeiosVoteKeys.seatKeys]]). Dingo takes a pool's `leiosKey` before its `blsKey`
+    * (gouroboros bf8e7766 `ledger/common/certs.go:1851-1861`).
+    */
+  def blsKey(
+      layout: StateLayout,
+      scheme: VoteScheme,
+      j: Json
+  ): Either[ConfigError, state.PoolParamsBlsKey] =
     layout match
       case StateLayout.Node11_1 => Right(state.PoolParamsBlsKey.Node11_1)
       case StateLayout.Leios =>
-        def present(field: String): Option[Json] =
-          j.hcursor.downField(field).focus.filterNot(_.isNull)
-        present("blsKey")
-          .traverse(leiosKey)
-          .flatMap(_.fold(present("leiosKey").traverse(dingoLeiosKey))(key => Right(Some(key))))
-          .map(state.PoolParamsBlsKey.Leios(_))
+        scheme match
+          case VoteScheme.Bls =>
+            present(j, "blsKey")
+              .traverse(leiosKey)
+              .flatMap(
+                _.fold(present(j, "leiosKey").traverse(dingoLeiosKey))(key => Right(Some(key)))
+              )
+              .map(state.PoolParamsBlsKey.Leios(_))
+          case VoteScheme.FnDsa512 =>
+            present(j, "leiosKey")
+              .fold(present(j, "blsKey").traverse(leiosKey))(_ => Right(None))
+              .map(state.PoolParamsBlsKey.Leios(_))
+
+  private def present(j: Json, field: String): Option[Json] =
+    j.hcursor.downField(field).focus.filterNot(_.isNull)
+
+  /** The Leios voting keys of the network whose Shelley genesis is `shelley`
+    * ([[state.LeiosVoteKeys]]): BLS keys unless its genesis chooses FN-DSA-512 votes
+    * ([[GenesisPqCrypto.voteScheme]]), and then the keys of the pools of `staking.pools` whose
+    * `leiosKey` is an FN-DSA-512 key whose proof of possession verifies (`verifiedPQLeiosKey`,
+    * dingo 679bebd `ledger/leios/pq.go:160-184`, the genesis pools' keys registered in epoch 0,
+    * `ledger/genesis_set.go:137-142`). A key that does not is left out, its pool keyless, as Dingo
+    * leaves it (`resolveOnChainPQKeys`, `ledger/leios/manager.go:2236-2262`). Each field is Go's
+    * JSON form of a byte string, standard base64 with padding, as [[dingoLeiosKey]] reads it.
+    */
+  def leiosVoteKeys(shelley: Json)(using ReferenceBuild): Either[ConfigError, state.LeiosVoteKeys] =
+    GenesisPqCrypto.voteScheme(shelley).flatMap {
+      case VoteScheme.Bls      => Right(state.LeiosVoteKeys.Bls)
+      case VoteScheme.FnDsa512 => fnDsaVoteKeys(shelley).map(state.LeiosVoteKeys.FnDsa512(_))
+    }
+
+  private def fnDsaVoteKeys(
+      shelley: Json
+  ): Either[
+    ConfigError,
+    Map[state.KeyHash[state.StakePool], xyz.kd5ujc.scarab.crypto.bls.FnDsaVoteKey]
+  ] =
+    shelley.hcursor
+      .downField("staking")
+      .downField("pools")
+      .focus
+      .flatMap(_.asObject)
+      .fold(Vector.empty[(String, Json)])(_.toVector)
+      .traverseFilter { (id, pool) =>
+        present(pool, "leiosKey")
+          .traverse { key =>
+            val c = key.hcursor
+            def bytes(field: String): Either[ConfigError, Bytes] =
+              GenesisState
+                .get[String](c, field)
+                .flatMap(text =>
+                  StrictBase64.decode(text).toRight(failure(Error.Base64Text(field, text)))
+                )
+            for
+              hash <- GenesisState
+                .hex28(id)
+                .flatMap(
+                  state.KeyHash
+                    .fromBytes[state.StakePool](_)
+                    .leftMap(_ => failure(Error.PoolId(id)))
+                )
+              keyBytes <- bytes("publicKey")
+              proofBytes <- bytes("possessionProof")
+            yield FnDsaVotes.verifiedKey(keyBytes, proofBytes).toOption.map(hash -> _)
+          }
+          .map(_.flatten)
+      }
+      .map(_.toMap)
 
   /** The voting key as Dingo's post-quantum prototype writes it in `staking.pools`, read when the
     * pool has no `blsKey`: `leiosKey {publicKey, possessionProof}`, each Go's JSON form of a byte
