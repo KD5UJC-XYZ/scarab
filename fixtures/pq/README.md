@@ -56,6 +56,27 @@ another implementation made (`MlDsaKesCrossCheck` in `tools` writes Scarab's) an
 bursa. To run it, from `gouroboros-mldsa-kes/generator`: `go build -trimpath -o generator . && ./generator gen >
 ../vectors.json`.
 
+## FN-DSA-512 Leios votes, as Dingo makes and checks them
+
+`dingo-fndsa-votes/vectors.json` (235,888 bytes, SHA-256
+`8728283bd4f2f2937b8b04d1fef4d8505e153c82aee5a2f399dcacdeecf7aa47`) is the output of
+`dingo-fndsa-votes/generator/zz_fndsa_vectors_test.go`, an original Apache-2.0 Go test of this repository, run
+with Go 1.27.5 (`golang:1.27.5-bookworm`) as a test of package `ledger/leios` of blinklabs-io/dingo at
+`679bebd8fe6ed93027feb26840db3d7377411567` (Apache-2.0), which builds with blinklabs-io/gouroboros
+`v0.234.3-0.20261231162756-bf8e77665412` and pornin/go-fn-dsa `v0.3.0`. It calls Dingo's own FN-DSA-512 vote code
+(`ledger/leios/pq.go`), the one a Shelley genesis selects with `pqCrypto.leiosVotes` `fn-dsa-512`, and
+gouroboros's LeiosNotify encoder.
+
+It holds three voting keys made from public seeds (the bytes 0 to 31, 32 bytes of `0xff`, 32 bytes of zero),
+signatures of fixed entropy under both domains, registrations with their proofs of possession, two votes with
+the LeiosNotify offer that carries each, certificates of committees of 3, 9 and 900 seats whose seat `i` has the
+key of 32 bytes of `i`, and Dingo's verdicts on twenty-five edited vote lists and eight key registrations. Every
+key is made from a public seed; it holds no other secret. Signatures other than those of fixed entropy are
+randomised, as Dingo signs, so two runs differ in those bytes and agree in every verdict.
+
+Read by `FnDsaVotesSuite` (crypto). To run the generator, copy it into `ledger/leios` of a checkout of Dingo at
+that commit and run `FNDSA_VECTORS_OUT=vectors.json go test -run TestEmitFnDsaVectors ./ledger/leios/` there.
+
 ## A block and a transaction of Dingo's post-quantum devnet
 
 `dingo/block-slot-75.cbor` and `dingo/tx.cbor` were produced by a local devnet of blinklabs-io/dingo at
