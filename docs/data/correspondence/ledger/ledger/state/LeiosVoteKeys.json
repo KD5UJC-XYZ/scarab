@@ -1,0 +1,22 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class ledger.state.LeiosSeating",
+    "def ledger.state.LeiosSeating.bls",
+    "def ledger.state.LeiosVoteKeys#scheme",
+    "def ledger.state.LeiosVoteKeys.markSeating",
+    "def ledger.state.LeiosVoteKeys.seatKeys",
+    "def ledger.state.LeiosVoteKeys.seating",
+    "def ledger.state.LeiosVoteKeys.setSeating",
+    "enum ledger.state.LeiosSeatKeys",
+    "enum ledger.state.LeiosVoteKeys",
+    "object ledger.state.LeiosSeating",
+    "object ledger.state.LeiosVoteKeys",
+    "val ledger.state.LeiosSeating.empty"
+   ],
+   "reason": "Scala plumbing of the FN-DSA-512 Leios votes of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart: the vote keys a genesis gives, held in memory and never in the ledger state; the key of each seat of a selected committee, found by its pool (a pool that registered a BLS key seats keyless, a genesis key ages out as a registered one does, dingo 679bebd ledger/view.go:3274-3330); and the committee with its keys that the set, mark and Leios views carry, under BLS the committee alone as before"
+  }
+ ],
+ "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/LeiosVoteKeys.scala"
+}

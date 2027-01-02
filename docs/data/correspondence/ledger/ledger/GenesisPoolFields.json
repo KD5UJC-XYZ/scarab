@@ -7,5 +7,13 @@
   "enum ledger.GenesisPoolFields.Error": null,
   "object ledger.GenesisPoolFields": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.GenesisPoolFields.leiosVoteKeys"
+   ],
+   "reason": "The FN-DSA-512 Leios vote keys of a genesis of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart: staking.pools[id].leiosKey, preferred over blsKey (gouroboros bf8e77665412 ledger/common/certs.go:1851-1861), each honoured only with a valid proof of possession (dingo 679bebd ledger/leios/pq.go:160-184)"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisPoolFields.scala"
 }

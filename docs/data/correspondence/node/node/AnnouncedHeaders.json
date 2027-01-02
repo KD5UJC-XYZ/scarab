@@ -3,5 +3,13 @@
   "class node.AnnouncedHeaders": null,
   "def node.AnnouncedHeaders#read": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "val node.AnnouncedHeaders#voteScheme"
+   ],
+   "reason": "The scheme the node's LeiosNotify vote messages are read under, from the genesis: BLS, or the FN-DSA-512 votes of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart"
+  }
+ ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/AnnouncedHeaders.scala"
 }

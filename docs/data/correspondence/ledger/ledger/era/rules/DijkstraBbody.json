@@ -194,6 +194,13 @@
   },
   {
    "definitions": [
+    "def ledger.era.rules.DijkstraBbody.setSeating",
+    "def ledger.era.rules.DijkstraBbodyEnv.seating"
+   ],
+   "reason": "The seating, committee and keys, that the body rule's LEIOS_CERT check reads: under BLS the reference's committee alone, with FN-DSA-512 votes its genesis keys beside it, as Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart"
+  },
+  {
+   "definitions": [
     "object ledger.era.rules.DijkstraBbody"
    ],
    "reason": "the companions of BBODY's era types and failures (their CanEqual givens), the header's fields read once in the classes' types (DijkstraBlockHeader, a plain class so that no derived Mirror builds one whose fields are not its header's, and its rendering), the evidence that a block is one the block decoder read (DijkstraBlock.Decoded, which only DijkstraBlock.decode makes), why a block's bytes are not a block in the era's types, by whose the failure is (DijkstraBlockError and its total classification DijkstraBlockError.of: the block decoder's refusal, the era types' refusal of what it read, or a value the decoder's own bounds rule out), a body's rendering, and the BBODY state's lens"

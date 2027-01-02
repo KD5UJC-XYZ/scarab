@@ -51,6 +51,13 @@
     "def node.forge.KeyFiles.unreadable"
    ],
    "reason": "Scala plumbing of the key file readers, as before the pq-prototype branch, now visible to PoolKeys in the same package: the envelope type check, the CBOR byte string and unsigned integer of a payload, a fixed-size field, the erased read of a secret file and its unreadable refusal"
+  },
+  {
+   "definitions": [
+    "def node.forge.KeyFiles.votingKeys",
+    "val node.forge.KeyFiles.FnDsaVoteSigningKeyType"
+   ],
+   "reason": "The Leios voting key file of either scheme: the BLS envelopes as before, or the FN-DSA-512 Leios signing key pqnet writes (a 32-byte seed as CBOR bytes, dingo 679bebd internal/test/devnet/pqnet/classical.go:282-302), as Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart"
   }
  ],
  "source": "node/src/main/scala/xyz/kd5ujc/scarab/node/forge/KeyFiles.scala"

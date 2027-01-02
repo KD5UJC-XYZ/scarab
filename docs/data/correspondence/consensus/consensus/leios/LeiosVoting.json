@@ -177,13 +177,23 @@
  "glue": [
   {
    "definitions": [
-    "class consensus.leios.VotingKey",
+    "class consensus.leios.VotingKey.Bls",
+    "class consensus.leios.VotingKey.FnDsa",
+    "def consensus.leios.VotingKey#verificationBytes",
+    "def consensus.leios.VotingKey.Bls.of",
+    "object consensus.leios.VotingKey.Bls"
+   ],
+   "reason": "The voting key of either scheme, chosen once from the network's genesis: the BLS key kept with its verification key as before, or the FN-DSA-512 signing key of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart (dingo 679bebd ledger/leios/pq.go:65-91, a key from a 32-byte seed); and the public key bytes a seat is found by (voterKey, dingo 679bebd ledger/leios/manager.go:597-627)"
+  },
+  {
+   "definitions": [
     "def consensus.leios.VotingKey.of",
     "enum consensus.leios.CertifyDecision",
     "enum consensus.leios.CertifyDefect",
     "enum consensus.leios.LeiosVotingDefect",
     "object consensus.leios.LeiosVoting",
-    "object consensus.leios.VotingKey"
+    "object consensus.leios.VotingKey",
+    "trait consensus.leios.VotingKey"
    ],
    "reason": "the Leios voting's Scala plumbing with no counterpart of its own: the companion of the decisions, a voting key kept with the verification key derived from it once (deriveVerKeyDSIGN in goVote), the capability goVote runs over and the view of the selection it reads (the reference's forker at the volatile tip), the typed outcome of decideLeiosCertify (the reference returns Maybe and traces), and the defects that are the reference's error calls (decideLeiosCertify's on genesis its own) or a native library failure (#54)"
   }

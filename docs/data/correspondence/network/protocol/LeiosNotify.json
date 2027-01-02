@@ -93,6 +93,12 @@
  "glue": [
   {
    "definitions": [
+    "def protocol.LeiosNotify.AnnouncementReader#voteScheme"
+   ],
+   "reason": "The scheme a LeiosNotify vote is read under: BLS unless the genesis selects the FN-DSA-512 votes of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart (one vote per MsgVotesOffer, dingo 679bebd ouroboros/leiosnotify.go:3239-3254)"
+  },
+  {
+   "definitions": [
     "val protocol.LeiosNotify.idleIncremental"
    ],
    "reason": "the LeiosNotify server's Scala plumbing with no counterpart of its own: its companion, and the decoder the multiplexer receives the client's two-byte messages with, read from the start of each longer prefix (#54)"

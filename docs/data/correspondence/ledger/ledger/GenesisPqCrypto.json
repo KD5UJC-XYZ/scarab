@@ -6,10 +6,15 @@
     "def ledger.GenesisPqCrypto.of",
     "enum ledger.GenesisPqCrypto.Error",
     "enum ledger.GenesisPqCrypto.Key",
-    "enum ledger.GenesisPqCrypto.Setting",
     "object ledger.GenesisPqCrypto"
    ],
-   "reason": "Scala plumbing of GenesisPqCrypto.read (the post-quantum prototype of Dingo, followed on the pq-prototype branch only): the build that reads it (of: the Leios build; the others' genesis has no such object), the object that holds it, its typed refusals and their text (Dingo returns fmt.Errorf text, dingo config/cardano/pq.go), the names of the keys it looks up, and the settings of the prototype this node refuses at start, which is Scarab's own policy"
+   "reason": "Scala plumbing of GenesisPqCrypto.read (the post-quantum prototype of Dingo, followed on the pq-prototype branch only): the build that reads it (of: the Leios build; the others' genesis has no such object), the object that holds it, its typed refusals and their text (Dingo returns fmt.Errorf text, dingo config/cardano/pq.go), and the names of the keys it looks up"
+  },
+  {
+   "definitions": [
+    "def ledger.GenesisPqCrypto.voteScheme"
+   ],
+   "reason": "The scheme of the Leios votes a genesis selects, BLS unless an enabled pqCrypto object names fn-dsa-512 (parsePQLeiosVotes, dingo 679bebd config/cardano/pq.go:74-101), as Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/GenesisPqCrypto.scala"
