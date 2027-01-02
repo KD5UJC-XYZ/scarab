@@ -15,7 +15,7 @@
     "object ledger.state.LeiosVoteKeys",
     "val ledger.state.LeiosSeating.empty"
    ],
-   "reason": "Scala plumbing of the FN-DSA-512 Leios votes of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart: the vote keys a genesis gives, held in memory and never in the ledger state; the key of each seat of a selected committee, found by its pool (a pool that registered a BLS key seats keyless, a genesis key ages out as a registered one does, dingo 679bebd ledger/view.go:3274-3330); and the committee with its keys that the set, mark and Leios views carry, under BLS the committee alone as before"
+   "reason": "Scala plumbing of the FN-DSA-512 Leios votes of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart: the vote scheme a genesis chooses; the key of each seat of a selected committee, the FN-DSA-512 key its pool registered (a pool that registered a BLS key or none seats keyless, a key ages out as a BLS one does, dingo 679bebd ledger/view.go:3274-3330); and the committee with its keys that the set, mark and Leios views carry, under BLS the committee alone as before"
   }
  ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/state/LeiosVoteKeys.scala"

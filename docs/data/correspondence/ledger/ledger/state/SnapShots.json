@@ -208,9 +208,24 @@
  "glue": [
   {
    "definitions": [
+    "def ledger.state.BlsKeyState#honouredAt",
+    "def ledger.state.BlsKeyState.bls"
+   ],
+   "reason": "Helpers of BlsKeyState: the key-age test of honouredKey (cardano-ledger cf400247 State/Leios.hs:116-120) that the BLS committee selection and the FN-DSA-512 seat keys share, and a BLS key's state"
+  },
+  {
+   "definitions": [
     "object ledger.state.BlsKey"
    ],
    "reason": "Scala companions, checked external and package-local digest constructors for the opaque 32-byte hash, and its diagnostic Show instance. The verification-key hash function and byte ordering are mapped separately."
+  },
+  {
+   "definitions": [
+    "def ledger.state.PoolVoteKey#bls",
+    "def ledger.state.PoolVoteKey#fnDsa512",
+    "enum ledger.state.PoolVoteKey"
+   ],
+   "reason": "The verification key of a registered voting key by its scheme: a BLS key, the reference's, or an FN-DSA-512 key of Dingo's post-quantum prototype, which a genesis of FN-DSA-512 votes registers with its pools (dingo 679bebd ledger/genesis_set.go:137-142, database/models/pool.go:41-50); followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart"
   },
   {
    "definitions": [

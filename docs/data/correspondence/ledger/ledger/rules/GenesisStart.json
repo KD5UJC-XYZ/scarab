@@ -14,5 +14,14 @@
   "object ledger.rules.GenesisStart": null,
   "object ledger.rules.GenesisStartError": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def ledger.rules.GenesisVoteKey#registered",
+    "enum ledger.rules.GenesisVoteKey"
+   ],
+   "reason": "A genesis pool's voting key, the parameters' BLS key or, on a network of FN-DSA-512 votes of Dingo's post-quantum prototype, its FN-DSA-512 key, registered with the pool in the state's epoch as Dingo registers it in the initial epoch (dingo 679bebd ledger/genesis_set.go:137-142); followed on the pq-prototype branch only and a Deviation there; no reference build has FN-DSA-512 votes, so the reference has no counterpart"
+  }
+ ],
  "source": "ledger/src/main/scala/xyz/kd5ujc/scarab/ledger/rules/GenesisStart.scala"
 }
