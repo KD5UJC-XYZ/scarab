@@ -6,13 +6,13 @@ import java.util.Base64
 import munit.FunSuite
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.{Bytes, Rational}
-import xyz.kd5ujc.scarab.crypto.bls.{DingoFnDsaVoteVectors as V, FnDsaVoteKey}
+import xyz.kd5ujc.scarab.crypto.bls.{DingoFnDsaVoteVectors as V, FnDsaVoteKey, VoteScheme}
 import xyz.kd5ujc.scarab.ledger.state.*
 import xyz.kd5ujc.scarab.protocol.{ReferenceBuild, StateLayout}
 
 /** The FN-DSA-512 voting keys of a genesis of Dingo's post-quantum prototype, read as Dingo reads
-  * them, and the keys of the seats of a committee seated from its pools. The keys and proofs are
-  * those of Dingo's vectors ([[V]]).
+  * them and registered with their pools, and the keys of the seats of a committee seated from the
+  * pools' snapshots. The keys and proofs are those of Dingo's vectors ([[V]]).
   */
 class LeiosVoteKeysSuite extends FunSuite:
   given ReferenceBuild = ReferenceBuild.Leios
@@ -31,67 +31,78 @@ class LeiosVoteKeysSuite extends FunSuite:
   private def leiosKey(key: Bytes, proof: Bytes): String =
     s"""{"publicKey": "${base64(key)}", "possessionProof": "${base64(proof)}"}"""
 
-  private def genesis(leiosVotes: String, pools: (Int, String)*): Json =
-    val entries = pools.map((n, body) => s""""${"%02x".format(n) * 28}": $body""").mkString(", ")
+  private def genesis(leiosVotes: String): Json =
     right(
       parser.parse(
-        s"""{"pqCrypto": {"enabled": true, "vrfParamsSeed": "$seedHex", "leiosVotes": "$leiosVotes"},
-           | "staking": {"pools": {$entries}}}""".stripMargin
+        s"""{"pqCrypto": {"enabled": true, "vrfParamsSeed": "$seedHex", "leiosVotes": "$leiosVotes"}}"""
       )
     )
 
-  test("a genesis of FN-DSA-512 votes holds each pool's key whose proof verifies, no other") {
-    val read = GenesisPoolFields.leiosVoteKeys(
-      genesis(
-        "fn-dsa-512",
-        1 -> s"""{"leiosKey": ${leiosKey(first.publicKey, first.proof)}}""",
-        2 -> s"""{"leiosKey": ${leiosKey(second.publicKey, first.proof)}}""",
-        3 -> s"""{"blsKey": null}""",
-        4 -> s"""{"leiosKey": null}"""
-      )
+  private def poolJson(body: String): Json = right(parser.parse(body))
+
+  private def fnDsaVoteKey(body: String): Either[ConfigError, rules.GenesisVoteKey] =
+    GenesisPoolFields.voteKey(StateLayout.Leios, VoteScheme.FnDsa512, poolJson(body))
+
+  test("a genesis chooses its vote scheme; the Haskell builds read BLS votes whatever it says") {
+    assertEquals(
+      GenesisPoolFields.leiosVoteKeys(genesis("fn-dsa-512")),
+      Right(LeiosVoteKeys.FnDsa512)
     )
-    assertEquals(read, Right(LeiosVoteKeys.FnDsa512(Map(pool(1) -> voteKey(first.publicKey)))))
+    assertEquals(GenesisPoolFields.leiosVoteKeys(genesis("")), Right(LeiosVoteKeys.Bls))
+    assertEquals(
+      GenesisPoolFields.leiosVoteKeys(genesis("fn-dsa-512"))(using ReferenceBuild.Release11_2),
+      Right(LeiosVoteKeys.Bls)
+    )
   }
 
-  test("a genesis of BLS votes, or one the Haskell builds read, holds no FN-DSA-512 key") {
-    val pools = 1 -> s"""{"leiosKey": ${leiosKey(first.publicKey, first.proof)}}"""
-    assertEquals(GenesisPoolFields.leiosVoteKeys(genesis("", pools)), Right(LeiosVoteKeys.Bls))
+  test("a genesis pool of FN-DSA-512 votes holds its key whose proof verifies, else none") {
     assertEquals(
-      GenesisPoolFields.leiosVoteKeys(genesis("fn-dsa-512", pools))(using
-        ReferenceBuild.Release11_2
-      ),
-      Right(LeiosVoteKeys.Bls)
+      fnDsaVoteKey(s"""{"leiosKey": ${leiosKey(first.publicKey, first.proof)}}"""),
+      Right(rules.GenesisVoteKey.FnDsa512(voteKey(first.publicKey)))
+    )
+    val keyless = Right(rules.GenesisVoteKey.Params(PoolParamsBlsKey.Leios(None)))
+    // another key's proof, as `verifiedPQLeiosKey` refuses it
+    assertEquals(
+      fnDsaVoteKey(s"""{"leiosKey": ${leiosKey(second.publicKey, first.proof)}}"""),
+      keyless
+    )
+    assertEquals(fnDsaVoteKey("""{"blsKey": null}"""), keyless)
+    assertEquals(fnDsaVoteKey("""{"leiosKey": null}"""), keyless)
+    assertEquals(fnDsaVoteKey("""{}"""), keyless)
+  }
+
+  test("the genesis registers a pool's FN-DSA-512 key in the state's epoch, as a BLS one") {
+    val key = voteKey(first.publicKey)
+    val start = EpochNo.fromUnsigned(0L)
+    assertEquals(
+      rules.GenesisVoteKey.FnDsa512(key).registered(start),
+      PoolBlsKey.Leios(Some(BlsKeyState(PoolVoteKey.FnDsa512(key), start)))
+    )
+    assertEquals(
+      rules.GenesisVoteKey.Params(PoolParamsBlsKey.Leios(None)).registered(start),
+      PoolBlsKey.Leios(None)
     )
   }
 
   test("a field of a leiosKey that is not standard base64 with padding is refused") {
     val text = base64(first.publicKey).dropRight(1)
     assertEquals(
-      GenesisPoolFields
-        .leiosVoteKeys(
-          genesis(
-            "fn-dsa-512",
-            1 -> s"""{"leiosKey": {"publicKey": "$text", "possessionProof": "${base64(
-                first.proof
-              )}"}}"""
-          )
-        )
-        .left
-        .map(_.problem),
+      fnDsaVoteKey(
+        s"""{"leiosKey": {"publicKey": "$text", "possessionProof": "${base64(first.proof)}"}}"""
+      ).left.map(_.problem),
       Left(ConfigProblem.GenesisPool(GenesisPoolFields.Error.Base64Text("publicKey", text)))
     )
   }
 
-  test("on a network of FN-DSA-512 votes a pool with a leiosKey holds no BLS key") {
-    val fnDsa = right(parser.parse(s"""{"leiosKey": ${leiosKey(first.publicKey, first.proof)}}"""))
-    assertEquals(
-      GenesisPoolFields
-        .blsKey(StateLayout.Leios, xyz.kd5ujc.scarab.crypto.bls.VoteScheme.FnDsa512, fnDsa),
-      Right(PoolParamsBlsKey.Leios(None))
-    )
+  test("a BLS network, and the 11.1 layout, read a pool's key as the parameters hold it") {
+    val fnDsa = poolJson(s"""{"leiosKey": ${leiosKey(first.publicKey, first.proof)}}""")
     assert(
-      GenesisPoolFields.blsKey(StateLayout.Leios, fnDsa).isLeft,
+      GenesisPoolFields.voteKey(StateLayout.Leios, VoteScheme.Bls, fnDsa).isLeft,
       "a BLS network reads the FN-DSA-512 key as a BLS one, and refuses it"
+    )
+    assertEquals(
+      GenesisPoolFields.voteKey(StateLayout.Node11_1, VoteScheme.FnDsa512, fnDsa),
+      Right(rules.GenesisVoteKey.Params(PoolParamsBlsKey.Node11_1))
     )
   }
 
@@ -118,23 +129,24 @@ class LeiosVoteKeysSuite extends FunSuite:
   private val blsRegistered =
     PoolBlsKey.Leios(Some(BlsKeyState.bls(Bytes.wrap(new Array[Byte](96)), epoch)))
 
-  /** Pool 1 of stake 1 and pool 2 of stake 3 with genesis keys, pool 3 of stake 2 with a BLS key.
+  private def fnDsaRegistered(key: Bytes): PoolBlsKey =
+    PoolBlsKey.Leios(
+      Some(BlsKeyState(PoolVoteKey.FnDsa512(voteKey(key)), EpochNo.fromUnsigned(0L)))
+    )
+
+  /** Pool 1 of stake 1 and pool 2 of stake 3 with genesis keys, pool 3 of stake 2 with a BLS key,
+    * pool 4 of stake 1 keyless, as a genesis pool that registered again without a key is.
     */
   private lazy val pools: SortedMap[KeyHash[StakePool], StakePoolSnapShot] = Sorted.map(
     List(
-      pool(1) -> snap(1, PoolBlsKey.Leios(None)),
-      pool(2) -> snap(3, PoolBlsKey.Leios(None)),
-      pool(3) -> snap(2, blsRegistered)
+      pool(1) -> snap(1, fnDsaRegistered(first.publicKey)),
+      pool(2) -> snap(3, fnDsaRegistered(second.publicKey)),
+      pool(3) -> snap(2, blsRegistered),
+      pool(4) -> snap(1, PoolBlsKey.Leios(None))
     )
   )
 
-  private lazy val keys = LeiosVoteKeys.FnDsa512(
-    Map(
-      pool(1) -> voteKey(first.publicKey),
-      pool(2) -> voteKey(second.publicKey),
-      pool(3) -> voteKey(first.publicKey)
-    )
-  )
+  private val scheme = LeiosVoteKeys.FnDsa512
 
   private def committee(size: Int, at: EpochNo = epoch): LeiosCommittee =
     right(
@@ -146,21 +158,21 @@ class LeiosVoteKeysSuite extends FunSuite:
       )
     )
 
-  test("each seat takes its pool's genesis key, in the seats' order; a pool of a BLS key none") {
+  test("each seat takes its pool's registered key, in the seats' order; a BLS or no key none") {
     assertEquals(
-      LeiosVoteKeys.seatKeys(keys, committee(3), pools, epoch, age),
+      LeiosVoteKeys.seatKeys(scheme, committee(4), pools, epoch, age),
       Right(
         LeiosSeatKeys.FnDsa512(
-          Vector(Some(voteKey(second.publicKey)), None, Some(voteKey(first.publicKey)))
+          Vector(Some(voteKey(second.publicKey)), None, Some(voteKey(first.publicKey)), None)
         )
       )
     )
     assertEquals(
-      LeiosVoteKeys.seatKeys(keys, committee(2), pools, epoch, age),
+      LeiosVoteKeys.seatKeys(scheme, committee(2), pools, epoch, age),
       Right(LeiosSeatKeys.FnDsa512(Vector(Some(voteKey(second.publicKey)), None)))
     )
     assertEquals(
-      LeiosVoteKeys.seatKeys(LeiosVoteKeys.Bls, committee(3), pools, epoch, age),
+      LeiosVoteKeys.seatKeys(LeiosVoteKeys.Bls, committee(4), pools, epoch, age),
       Right(LeiosSeatKeys.Bls)
     )
   }
@@ -169,36 +181,36 @@ class LeiosVoteKeysSuite extends FunSuite:
     val last = EpochNo.fromUnsigned(22L)
     val aged = EpochNo.fromUnsigned(23L)
     assertEquals(
-      LeiosVoteKeys.seatKeys(keys, committee(3, last), pools, last, age),
+      LeiosVoteKeys.seatKeys(scheme, committee(4, last), pools, last, age),
       Right(
         LeiosSeatKeys.FnDsa512(
-          Vector(Some(voteKey(second.publicKey)), None, Some(voteKey(first.publicKey)))
+          Vector(Some(voteKey(second.publicKey)), None, Some(voteKey(first.publicKey)), None)
         )
       )
     )
     assertEquals(
-      LeiosVoteKeys.seatKeys(keys, committee(3, aged), pools, aged, age),
-      Right(LeiosSeatKeys.FnDsa512(Vector(None, None, None)))
+      LeiosVoteKeys.seatKeys(scheme, committee(4, aged), pools, aged, age),
+      Right(LeiosSeatKeys.FnDsa512(Vector(None, None, None, None)))
     )
   }
 
   test("a committee that is not the one the pools seat is refused") {
-    val seated = committee(3)
+    val seated = committee(4)
     val reweighted = LeiosCommittee(
       seated.seats.updated(1, seated.seats(1).copy(weight = Rational(BigInt(1), BigInt(7))))
     )
     assertEquals(
-      LeiosVoteKeys.seatKeys(keys, reweighted, pools, epoch, age),
+      LeiosVoteKeys.seatKeys(scheme, reweighted, pools, epoch, age),
       Left(LeiosCommitteeError.SeatsNotOfPools)
     )
     val larger = LeiosCommittee(seated.seats :+ seated.seats(0))
     assertEquals(
-      LeiosVoteKeys.seatKeys(keys, larger, pools, epoch, age),
+      LeiosVoteKeys.seatKeys(scheme, larger, pools, epoch, age),
       Left(LeiosCommitteeError.SeatsNotOfPools)
     )
     val old = pools.updated(pool(2), snap(3, PoolBlsKey.Node11_1))
     assertEquals(
-      LeiosVoteKeys.seatKeys(keys, seated, old, epoch, age),
+      LeiosVoteKeys.seatKeys(scheme, seated, old, epoch, age),
       Left(LeiosCommitteeError.LayoutMismatch(pool(2)))
     )
   }

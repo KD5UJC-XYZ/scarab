@@ -131,7 +131,7 @@ object Capacity:
     quorumPossible(LeiosSeating.bls(committee), threshold)
 
   /** [[quorumPossible]] of a seating of either vote scheme: a seat of an FN-DSA-512 committee has a
-    * voting key where its pool's genesis key is honoured ([[LeiosVoteKeys.seatKeys]]).
+    * voting key where its pool's registered key is honoured ([[LeiosVoteKeys.seatKeys]]).
     */
   def quorumPossible(seating: LeiosSeating, threshold: Rational): Boolean =
     val keyed = seating.keys match

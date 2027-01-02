@@ -67,8 +67,8 @@ final case class ConwayParams(
   *   The network's KES constants ([[KesParameters]]), from the Shelley genesis.
   * @param leiosVoteKeys
   *   The Leios voting keys of the network's vote scheme ([[state.LeiosVoteKeys]]): the pools' BLS
-  *   keys, which the state holds, unless the Shelley genesis chooses FN-DSA-512 votes
-  *   (`pqCrypto.leiosVotes`), whose keys only its pools have.
+  *   keys unless the Shelley genesis chooses FN-DSA-512 votes (`pqCrypto.leiosVotes`), the keys its
+  *   pools register; the state holds either.
   * @param referenceBuild
   *   The build of `cardano-node` whose rules the ledger follows (`--reference-build`, #826): where
   *   two builds' rules differ, a rule matches on it. `NodeSetup` sets it to the build its

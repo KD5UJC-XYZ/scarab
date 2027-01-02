@@ -7,6 +7,7 @@ import scala.annotation.tailrec
 import cats.syntax.all.*
 import io.circe.{Decoder, Json}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
+import xyz.kd5ujc.scarab.crypto.bls.FnDsaVoteKey
 import xyz.kd5ujc.scarab.ledger as node
 import xyz.kd5ujc.scarab.ledger.{
   ConfigError,
@@ -100,11 +101,29 @@ object GenesisStartError:
   *   model on a network whose Shelley genesis enables Dingo's post-quantum gate
   *   ([[node.ProtocolParams.injectedCostModels]])
   */
-/** A stake pool of the genesis: its parameters as the 11.1 `StakePoolParams` holds them, and the
-  * voting key the Leios build's `StakePoolParams` adds (`sppBlsKey`, cardano-ledger 9df9f98c
-  * `State/StakePool.hs:479`, read as `.:? "blsKey" .!= SNothing`, `:604-619`).
+/** A stake pool of the genesis: its parameters as the 11.1 `StakePoolParams` holds them, and its
+  * voting key ([[GenesisVoteKey]]).
   */
-final case class GenesisPool(params: node.PoolParams, blsKey: PoolParamsBlsKey)
+final case class GenesisPool(params: node.PoolParams, voteKey: GenesisVoteKey)
+
+/** The voting key of a genesis pool: the key the Leios build's `StakePoolParams` adds (`sppBlsKey`,
+  * cardano-ledger 9df9f98c `State/StakePool.hs:479`, read as `.:? "blsKey" .!= SNothing`,
+  * `:604-619`), or, on a network of Dingo's post-quantum prototype whose genesis chooses FN-DSA-512
+  * votes, the pool's FN-DSA-512 key, its proof of possession verified when the genesis is read
+  * ([[GenesisPoolFields.voteKey]]), which no reference has.
+  */
+enum GenesisVoteKey derives CanEqual:
+  case Params(key: PoolParamsBlsKey)
+  case FnDsa512(key: FnDsaVoteKey)
+
+  /** The pool's voting key when the genesis registers it at `epoch`: the parameters' as
+    * `mkStakePoolState epoch SNothing` registers it ([[PoolParamsBlsKey.registered]]); an
+    * FN-DSA-512 key registered at `epoch`, as Dingo registers a genesis pool's key in the initial
+    * epoch (dingo 679bebd `ledger/genesis_set.go:137-142`), which is a state of the Leios layout.
+    */
+  def registered(epoch: EpochNo): PoolBlsKey = this match
+    case Params(key)   => key.registered(epoch)
+    case FnDsa512(key) => PoolBlsKey.Leios(Some(BlsKeyState(PoolVoteKey.FnDsa512(key), epoch)))
 
 final case class GenesisInjections(
     mainnet: Boolean,
@@ -209,7 +228,7 @@ object GenesisInjections:
   /** Parse every supplied source before era selection, including sources a Byron start ignores.
     * Legacy and extra objects retain the native parse order (`Shelley/Genesis.hs:511-513,526-531`,
     * `Conway/Genesis.hs:156-164`); resolving conflicting sources is a later transition operation.
-    * The pools are read as the build of `layout` reads them ([[GenesisPoolFields.blsKey]]).
+    * The pools are read as the build of `layout` reads them ([[GenesisPoolFields.voteKey]]).
     */
   def read(layout: StateLayout)(files: GenesisState.Files)(using
       ReferenceBuild
@@ -220,12 +239,12 @@ object GenesisInjections:
       GenesisState.hex28(k).flatMap(b => vocab(KeyHash.fromBytes[StakePool](b)))
     def stakeKey(k: String) =
       GenesisState.hex28(k).flatMap(b => vocab(KeyHash.fromBytes[Staking](b)))
-    // the pools' BLS keys as a network of the genesis's vote scheme reads them
+    // the pools' voting keys as a network of the genesis's vote scheme reads them
     val voteScheme = node.GenesisPqCrypto.voteScheme(files.shelley)
     def poolValue(key: KeyHash[StakePool], j: Json) =
       (
         GenesisState.pool(key.bytes.hex, j).map(_._2),
-        voteScheme.flatMap(GenesisPoolFields.blsKey(layout, _, j))
+        voteScheme.flatMap(GenesisPoolFields.voteKey(layout, _, j))
       ).mapN(GenesisPool(_, _))
     def fundValue(at: Vector[String])(key: FundAddress, j: Json) =
       coin(at :+ key.canonicalBytes.hex)(j)
@@ -633,7 +652,8 @@ object GenesisStart:
   /** `injectStakePools` (`Shelley/Transition.hs:526-543`): the pools of the genesis, each with the
     * pool deposit of the parameters and no delegator (`mkStakePoolState deposit mempty`), in place
     * of any the state had. In the Leios build a pool's voting key is registered in the state's
-    * epoch (`mkStakePoolState (nes ^. nesELL) SNothing`, 9df9f98c `Shelley/Transition.hs:526-548`).
+    * epoch (`mkStakePoolState (nes ^. nesELL) SNothing`, 9df9f98c `Shelley/Transition.hs:526-548`),
+    * an FN-DSA-512 one too ([[GenesisVoteKey.registered]]).
     */
   private def injectStakePools[E <: EraTag](
       pools: Vector[(KeyHash[StakePool], GenesisPool)],
@@ -647,7 +667,7 @@ object GenesisStart:
         Convert
           .poolState(
             p.params,
-            p.blsKey.registered(nes.epoch),
+            p.voteKey.registered(nes.epoch),
             deposit,
             Sorted.emptySet[Credential[Staking]]
           )

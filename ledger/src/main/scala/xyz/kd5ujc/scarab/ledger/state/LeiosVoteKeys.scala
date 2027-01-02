@@ -1,34 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger.state
 
-import cats.Order
 import cats.syntax.all.*
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.crypto.bls.{FnDsaVoteKey, VoteScheme}
 
 /** The Leios voting keys of a network, of the vote scheme its genesis chooses once
-  * ([[VoteScheme]]): BLS keys registered with the pools, which the ledger state holds, or the
-  * FN-DSA-512 keys of the genesis pools of Dingo's post-quantum prototype (dingo 679bebd
-  * `config/cardano/pq.go:74-101`, `ledger/genesis_set.go:137-142`), which only the genesis holds:
-  * such a key is not a BLS key the pool state's codec can hold, so it is kept here, out of the
-  * state, and each seat of a committee looks its pool's up ([[seatKeys]]).
+  * ([[VoteScheme]]): BLS keys, or the FN-DSA-512 keys of Dingo's post-quantum prototype (dingo
+  * 679bebd `config/cardano/pq.go:74-101`). Either is registered with the pools, which the ledger
+  * state holds ([[PoolVoteKey]]); an FN-DSA-512 key is registered by the genesis only
+  * (`ledger/genesis_set.go:137-142`), and each seat of a committee finds its pool's ([[seatKeys]]).
   */
 enum LeiosVoteKeys derives CanEqual:
   case Bls
-
-  /** The genesis pools' keys whose proof of possession verifies (`verifiedPQLeiosKey`, dingo
-    * 679bebd `ledger/leios/pq.go:160-184`); a genesis pool with none or with one that does not
-    * verify is keyless (`resolveOnChainPQKeys`, `ledger/leios/manager.go:2236-2262`).
-    */
-  case FnDsa512(genesis: Map[KeyHash[StakePool], FnDsaVoteKey])
+  case FnDsa512
 
   def scheme: VoteScheme = this match
-    case Bls         => VoteScheme.Bls
-    case FnDsa512(_) => VoteScheme.FnDsa512
+    case Bls      => VoteScheme.Bls
+    case FnDsa512 => VoteScheme.FnDsa512
 
 /** The voting keys of the seats of a seated committee ([[LeiosCommittee]]): a BLS committee's are
-  * its seats' own; an FN-DSA-512 committee's, one per seat in seat order, are the genesis keys of
-  * the seats' pools ([[LeiosVoteKeys.seatKeys]]). Nothing of it is persisted.
+  * its seats' own; an FN-DSA-512 committee's, one per seat in seat order, are the keys its seats'
+  * pools registered ([[LeiosVoteKeys.seatKeys]]). Nothing of it is persisted but those keys.
   */
 enum LeiosSeatKeys derives CanEqual:
   case Bls
@@ -46,13 +39,12 @@ object LeiosSeating:
 object LeiosVoteKeys:
   /** The voting keys of the seats of `committee`, seated from `pools` for `epoch` with `maxKeyAge`
     * ([[LeiosCommitteeSelection.select]]). On an FN-DSA-512 network each seat's pool is found by
-    * the selection's order, the seat's weight its pool's stake ratio; its key is the pool's genesis
-    * key while the pool registered no BLS key since and the key is not aged out, a genesis key
-    * being registered in epoch 0 (`GetLeiosKeys`, dingo 679bebd `ledger/view.go:3274-3330`:
-    * `committeeEpoch - registered < maxKeyAge`). A pool that registered a BLS key seats keyless, as
-    * Dingo's verification of that key as an FN-DSA one fails (`manager.go:2250-2259`). A pool that
-    * registered again without a key keeps its genesis key here, where Dingo drops it
-    * (`ledger/pools_set.go:266-314`): the state does not say so.
+    * the selection's order, the seat's weight its pool's stake ratio; its key is the FN-DSA-512 key
+    * the pool registered while it is not aged out ([[BlsKeyState.honouredAt]]; `GetLeiosKeys`,
+    * dingo 679bebd `ledger/view.go:3274-3330`: `committeeEpoch - registered < maxKeyAge`). A pool
+    * that registered a BLS key seats keyless, as Dingo's verification of that key as an FN-DSA one
+    * fails (`manager.go:2250-2259`), and so does one that registered again without a key, which
+    * drops the key it had (`ledger/pools_set.go:266-314`, [[rules.DijkstraPoolUpdate]]).
     */
   def seatKeys(
       keys: LeiosVoteKeys,
@@ -62,9 +54,8 @@ object LeiosVoteKeys:
       maxKeyAge: EpochInterval
   ): Either[LeiosCommitteeError, LeiosSeatKeys] = keys match
     case Bls => Right(LeiosSeatKeys.Bls)
-    case FnDsa512(genesis) =>
+    case FnDsa512 =>
       val seated = LeiosCommitteeSelection.seatedPools(committee.seats.size, pools)
-      val fresh = Order[EpochNo].lt(epoch, EpochNo.fromUnsigned(0L).addInterval(maxKeyAge))
       Either
         .cond(seated.sizeIs == committee.seats.size, (), LeiosCommitteeError.SeatsNotOfPools)
         .flatMap(_ =>
@@ -72,8 +63,8 @@ object LeiosVoteKeys:
             p.blsKey match
               case PoolBlsKey.Node11_1 => Left(LeiosCommitteeError.LayoutMismatch(pool))
               case _ if p.stakeRatio != seat.weight => Left(LeiosCommitteeError.SeatsNotOfPools)
-              case PoolBlsKey.Leios(Some(_))        => Right(None)
-              case PoolBlsKey.Leios(None)           => Right(genesis.get(pool).filter(_ => fresh))
+              case PoolBlsKey.Leios(state) =>
+                Right(state.filter(_.honouredAt(epoch, maxKeyAge)).flatMap(_.key.fnDsa512))
           }
         )
         .map(LeiosSeatKeys.FnDsa512(_))

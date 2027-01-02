@@ -131,7 +131,7 @@ object DijkstraLeiosCert:
       .flatMap(Committee.honoured(_).leftMap(LeiosCertificationDefect.Unaddressable(_)))
 
   /** The committee of a seating, of its scheme: a BLS committee's keys its seats' own
-    * ([[committee]]), an FN-DSA-512 committee's its seats' pools' genesis keys
+    * ([[committee]]), an FN-DSA-512 committee's the keys its seats' pools registered
     * ([[xyz.kd5ujc.scarab.ledger.state.LeiosVoteKeys.seatKeys]]), one per seat.
     */
   def committee(seating: LeiosSeating): Either[LeiosCertificationDefect, VotingCommittee] =
