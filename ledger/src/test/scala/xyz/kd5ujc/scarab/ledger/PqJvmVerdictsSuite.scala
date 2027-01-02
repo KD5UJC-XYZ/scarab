@@ -3,7 +3,14 @@ package xyz.kd5ujc.scarab.ledger
 
 import java.nio.file.{Files, Path}
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, PqOpCerts, PqRefused, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqCrypto,
+  PqKesScheme,
+  PqOpCerts,
+  PqRefused,
+  VrfParamsSeed,
+  PqPlutusBuiltins
+}
 import xyz.kd5ujc.scarab.crypto.pq.jvm.JvmVerifier
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
 
@@ -29,7 +36,8 @@ class PqJvmVerdictsSuite extends munit.FunSuite:
     new PqCrypto.Enabled(
       setup(PqFixtures.vrfParamsSeed),
       PqKesScheme.Sum6FnDsa512,
-      PqOpCerts.InEveryHeader
+      PqOpCerts.InEveryHeader,
+      PqPlutusBuiltins.Closed
     )
   )
 
@@ -114,7 +122,12 @@ class PqJvmVerdictsSuite extends munit.FunSuite:
   )
   private val public = new Verdicts.PostQuantum(
     JvmVerifier(publicSetup),
-    new PqCrypto.Enabled(publicSetup, PqKesScheme.HashedCompactSum6FnDsa512, PqOpCerts.Reused)
+    new PqCrypto.Enabled(
+      publicSetup,
+      PqKesScheme.HashedCompactSum6FnDsa512,
+      PqOpCerts.Reused,
+      PqPlutusBuiltins.Closed
+    )
   )
 
   private def publicLeiosHeader(name: String): LeiosHeader =

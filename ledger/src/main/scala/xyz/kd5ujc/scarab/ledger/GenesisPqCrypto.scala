@@ -4,15 +4,21 @@ package xyz.kd5ujc.scarab.ledger
 import cats.syntax.all.*
 import io.circe.{Decoder, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, DomainError}
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, PqOpCerts, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqCrypto,
+  PqKesScheme,
+  PqOpCerts,
+  PqPlutusBuiltins,
+  VrfParamsSeed
+}
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 
 /** The `pqCrypto` object of a Shelley genesis as Dingo's post-quantum prototype reads it
   * (`parsePQCryptoGenesis` and `parsePQLeiosVotes`, dingo 615343434b
-  * `config/cardano/pq.go:24-37, 66-125`): `{enabled, vrfParamsSeed, kes, leiosVotes, opcertReuse}`,
-  * every field optional. An absent or null object, or one not enabled, is no gate, and its other
-  * fields are then not looked at beyond their JSON types. The Haskell builds have no such object
-  * and ignore the key.
+  * `config/cardano/pq.go:24-37, 66-125`; `plutusBuiltins` since dingo 679bebd, `pq.go:38-41, 130`):
+  * `{enabled, vrfParamsSeed, kes, leiosVotes, opcertReuse, plutusBuiltins}`, every field optional.
+  * An absent or null object, or one not enabled, is no gate, and its other fields are then not
+  * looked at beyond their JSON types. The Haskell builds have no such object and ignore the key.
   *
   * A key is found as Go's `encoding/json` finds a struct field (go 1.27.4
   * `src/encoding/json/decode.go:699-702`: the exact name, else the name under `foldName`,
@@ -49,7 +55,8 @@ object GenesisPqCrypto:
       case RepeatedKey(k, spellings) =>
         s"the genesis spells the key ${k.name} more than once: ${spellings.mkString(", ")}"
 
-  /** The keys Dingo reads (`pq.go:28-37, 71, 97`). */
+  /** The keys Dingo reads (`pq.go:28-37, 71, 97`; `plutusBuiltins`, dingo 679bebd `pq.go:38-41`).
+    */
   enum Key(val name: String):
     case PqCrypto extends Key("pqCrypto")
     case Enabled extends Key("enabled")
@@ -57,6 +64,7 @@ object GenesisPqCrypto:
     case LeiosVotes extends Key("leiosVotes")
     case Kes extends Key("kes")
     case OpcertReuse extends Key("opcertReuse")
+    case PlutusBuiltins extends Key("plutusBuiltins")
 
   /** The settings of Dingo's prototype this node refuses at start. */
   enum Setting(val label: String):
@@ -118,8 +126,10 @@ object GenesisPqCrypto:
             votes <- field(o, Key.LeiosVotes, "")
             kes <- field(o, Key.Kes, "")
             reuse <- field(o, Key.OpcertReuse, false)
+            builtins <- field(o, Key.PlutusBuiltins, false)
             gate <-
-              if enabled then enabledGate(seed, kes, votes, reuse) else Right(PqCrypto.Disabled)
+              if enabled then enabledGate(seed, kes, votes, reuse, builtins)
+              else Right(PqCrypto.Disabled)
           yield gate
       })
 
@@ -127,7 +137,8 @@ object GenesisPqCrypto:
       seed: String,
       kes: String,
       votes: String,
-      reuse: Boolean
+      reuse: Boolean,
+      builtins: Boolean
   ): Either[ConfigError, PqCrypto] =
     for
       seedBytes <- Bytes
@@ -149,5 +160,6 @@ object GenesisPqCrypto:
     yield PqCrypto.Enabled(
       seedBytes,
       scheme,
-      if reuse then PqOpCerts.Reused else PqOpCerts.InEveryHeader
+      if reuse then PqOpCerts.Reused else PqOpCerts.InEveryHeader,
+      if builtins then PqPlutusBuiltins.Cip0206 else PqPlutusBuiltins.Closed
     )

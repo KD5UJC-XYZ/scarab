@@ -7,7 +7,13 @@ import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, Value}
 import xyz.kd5ujc.scarab.consensus.Praos2
 import xyz.kd5ujc.scarab.consensus.state.{ChainDepState, PraosState, ProtocolState}
 import xyz.kd5ujc.scarab.crypto.Blake2b
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, PqOpCerts, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqCrypto,
+  PqKesScheme,
+  PqOpCerts,
+  VrfParamsSeed,
+  PqPlutusBuiltins
+}
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosBlock, LeiosExtension, LeiosHeader, Nonce}
 import xyz.kd5ujc.scarab.ledger.state.{BlockIssuer, Hash32, KeyHash, Sorted, WithOrigin, Word64}
 import xyz.kd5ujc.scarab.node.{DijkstraHeadersOf, LeiosWire, RecordedLeiosSetup}
@@ -71,7 +77,12 @@ class PqForgedHeaderSuite extends FunSuite:
     .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
     .getOrElse(fail("the seed is not 32 bytes"))
   private def setting(certificates: PqOpCerts): PqCrypto =
-    PqCrypto.Enabled(seed, PqKesScheme.HashedCompactSum6FnDsa512, certificates)
+    PqCrypto.Enabled(
+      seed,
+      PqKesScheme.HashedCompactSum6FnDsa512,
+      certificates,
+      PqPlutusBuiltins.Closed
+    )
 
   test("the header's form follows the network's setting and the node's Leios wire") {
     import BlockBuilder.LeiosFields.{Always, WithLeiosData}

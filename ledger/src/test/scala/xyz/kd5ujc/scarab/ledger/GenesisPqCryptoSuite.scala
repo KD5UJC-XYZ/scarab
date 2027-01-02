@@ -5,7 +5,13 @@ import io.circe.Json
 import io.circe.parser
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqOpCerts, PqCrypto, PqKesScheme, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqOpCerts,
+  PqCrypto,
+  PqKesScheme,
+  VrfParamsSeed,
+  PqPlutusBuiltins
+}
 
 /** [[GenesisPqCrypto.read]] against the cases of dingo 615343434b `config/cardano/pq.go:66-125`.
   * The seed is the one `pqnet` writes (`internal/test/devnet/pqnet/generate.go:44-45`),
@@ -29,7 +35,14 @@ class GenesisPqCryptoSuite extends FunSuite:
       .fromHex(seedHex)
       .toOption
       .flatMap(VrfParamsSeed.fromBytes)
-      .fold(fail("seed"))(PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader))
+      .fold(fail("seed"))(
+        PqCrypto.Enabled(
+          _,
+          PqKesScheme.Sum6FnDsa512,
+          PqOpCerts.InEveryHeader,
+          PqPlutusBuiltins.Closed
+        )
+      )
 
   test("no object, a null one and one not enabled are no gate") {
     assertEquals(GenesisPqCrypto.read(Json.obj()), Right(PqCrypto.Disabled))
@@ -68,10 +81,14 @@ class GenesisPqCryptoSuite extends FunSuite:
   }
 
   test("a field of another JSON type is refused, the gate on or off") {
+    // the last but one is dingo 679bebd's `TestPQConfigPlutusBuiltinsRejectsNonBoolean`
+    // (`pq_test.go:271-281`), and go 1.27.5's `json.Unmarshal` refuses the last too
     Vector(
       """{"enabled": "yes"}""",
       """{"enabled": false, "vrfParamsSeed": 7}""",
-      """{"enabled": false, "opcertReuse": "no"}"""
+      """{"enabled": false, "opcertReuse": "no"}""",
+      s"""{"enabled": true, "vrfParamsSeed": "$seedHex", "plutusBuiltins": "yes"}""",
+      """{"enabled": false, "plutusBuiltins": 1}"""
     ).foreach { text =>
       refusal(text) match
         case Left(_: ConfigProblem.JsonField) => ()
@@ -113,7 +130,7 @@ class GenesisPqCryptoSuite extends FunSuite:
     def gate(kes: String): Either[ConfigProblem, PqCrypto] =
       refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex", "kes": "$kes"}""")
     def scheme(kes: String): Option[PqKesScheme] = gate(kes).toOption.collect {
-      case PqCrypto.Enabled(_, scheme, _) => scheme
+      case PqCrypto.Enabled(_, scheme, _, _) => scheme
     }
     assertEquals(scheme("sum6-ml-dsa-44"), Some(PqKesScheme.Sum6MlDsa44))
     assertEquals(
@@ -144,11 +161,35 @@ class GenesisPqCryptoSuite extends FunSuite:
     def gate(field: String): Either[ConfigProblem, PqCrypto] =
       refusal(s"""{"enabled": true, "vrfParamsSeed": "$seedHex"$field}""")
     def form(gate: Either[ConfigProblem, PqCrypto]): Option[PqOpCerts] = gate.toOption.collect {
-      case PqCrypto.Enabled(_, _, opCerts) => opCerts
+      case PqCrypto.Enabled(_, _, opCerts, _) => opCerts
     }
     assertEquals(form(gate(""", "opcertReuse": true""")), Some(PqOpCerts.Reused))
     assertEquals(form(gate(""", "opcertReuse": false""")), Some(PqOpCerts.InEveryHeader))
     assertEquals(form(gate("")), Some(PqOpCerts.InEveryHeader))
+  }
+
+  // dingo 679bebd `TestPQConfigPlutusBuiltinsIsOptIn` (`config/cardano/pq_test.go:236-269`), and
+  // the key in another case and `null`, each run through go 1.27.5's `json.Unmarshal` with the
+  // struct of `pq.go:28-42`
+  test("plutusBuiltins opens the CIP-0206 builtins only on a network whose gate is on") {
+    def builtins(text: String): Either[ConfigProblem, PqPlutusBuiltins] =
+      refusal(text).map(_.scriptBuiltins)
+    val on = s""""enabled": true, "vrfParamsSeed": "$seedHex""""
+    assertEquals(builtins(s"{$on}"), Right(PqPlutusBuiltins.Closed))
+    assertEquals(builtins(s"""{$on, "plutusBuiltins": false}"""), Right(PqPlutusBuiltins.Closed))
+    assertEquals(builtins(s"""{$on, "plutusBuiltins": null}"""), Right(PqPlutusBuiltins.Closed))
+    assertEquals(builtins(s"""{$on, "plutusBuiltins": true}"""), Right(PqPlutusBuiltins.Cip0206))
+    assertEquals(builtins(s"""{$on, "PLUTUSBUILTINS": true}"""), Right(PqPlutusBuiltins.Cip0206))
+    assertEquals(
+      refusal("""{"enabled": false, "plutusBuiltins": true}"""),
+      Right(PqCrypto.Disabled)
+    )
+    assertEquals(
+      refusal(s"""{$on, "plutusBuiltins": true}"""),
+      Right(enabled match
+        case on: PqCrypto.Enabled => on.copy(plutusBuiltins = PqPlutusBuiltins.Cip0206)
+        case PqCrypto.Disabled    => fail("the gate is on"))
+    )
   }
 
   private def whole(text: String): Either[ConfigProblem, PqCrypto] =

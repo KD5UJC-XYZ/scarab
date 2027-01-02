@@ -15,7 +15,7 @@ import xyz.kd5ujc.scarab.node.forge.{BlockBuilder, Forger}
 object DijkstraHeadersOf:
   def apply(setting: PqCrypto, wire: LeiosWire): Forger.DijkstraHeaders = setting match
     case PqCrypto.Disabled => Forger.DijkstraHeaders.Reference
-    case PqCrypto.Enabled(_, _, certificates) =>
+    case PqCrypto.Enabled(_, _, certificates, _) =>
       Forger.DijkstraHeaders(
         certificates,
         wire match

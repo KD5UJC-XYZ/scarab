@@ -4,7 +4,13 @@ package xyz.kd5ujc.scarab.network
 import munit.FunSuite
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.codec.Bytes
-import xyz.kd5ujc.scarab.crypto.pq.{PqOpCerts, PqCrypto, PqKesScheme, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqOpCerts,
+  PqCrypto,
+  PqKesScheme,
+  VrfParamsSeed,
+  PqPlutusBuiltins
+}
 
 /** The ingress queue limits are those of the reference (ouroboros-network 1.2.0.0,
   * `Cardano.Network.NodeToNode`, with the default mini-protocol parameters).
@@ -36,7 +42,8 @@ class IngressLimitsSuite extends FunSuite:
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
       .fold(fail("a seed is 32 bytes"))(
-        PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader)
+        PqCrypto
+          .Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader, PqPlutusBuiltins.Closed)
       )
     val parameters = IngressLimits.Parameters.window(600).sized(on)
     assertEquals(parameters.chainSyncPipeliningHighMark, 50)
@@ -76,7 +83,8 @@ class IngressLimitsSuite extends FunSuite:
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
       .fold(fail("a seed is 32 bytes"))(
-        PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader)
+        PqCrypto
+          .Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader, PqPlutusBuiltins.Closed)
       )
     val gated = NodeToNode.Settings().pipelining(ReferenceBuild.Leios, 300, on)
     assertEquals(gated.chainSync.pipelineCapacity, 50)

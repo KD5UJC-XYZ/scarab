@@ -8,7 +8,14 @@ import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.crypto.Blake2b
 import xyz.kd5ujc.scarab.crypto.kes.Sum6Kes
 import xyz.kd5ujc.scarab.crypto.opcert.OperationalCertificate
-import xyz.kd5ujc.scarab.crypto.pq.{PqCrypto, PqKesScheme, PqOpCerts, PqShimLibrary, VrfParamsSeed}
+import xyz.kd5ujc.scarab.crypto.pq.{
+  PqCrypto,
+  PqKesScheme,
+  PqOpCerts,
+  PqShimLibrary,
+  VrfParamsSeed,
+  PqPlutusBuiltins
+}
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
 import xyz.kd5ujc.scarab.protocol.{Era, ReferenceBuild}
 
@@ -40,7 +47,8 @@ class PqPublicChainSuite extends CatsEffectSuite:
       .fromBytes(hex("d7fef62e08b9884d9a205e1586d5a1e72653e324ed7b2ab55dbefbd8c87796ed"))
       .getOrElse(fail("the seed is not 32 bytes")),
     PqKesScheme.HashedCompactSum6FnDsa512,
-    PqOpCerts.Reused
+    PqOpCerts.Reused,
+    PqPlutusBuiltins.Closed
   )
 
   test("a header of ten fields: no Leios fields, the hash and the size of the whole header") {

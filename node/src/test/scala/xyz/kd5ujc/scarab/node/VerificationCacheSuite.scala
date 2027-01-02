@@ -184,12 +184,19 @@ class VerificationCacheSuite extends ScalaCheckSuite:
   }
 
   test("the bounds by the post-quantum setting: the setting off keeps the counts as they were") {
-    import xyz.kd5ujc.scarab.crypto.pq.{PqOpCerts, PqCrypto, PqKesScheme, VrfParamsSeed}
+    import xyz.kd5ujc.scarab.crypto.pq.{
+      PqOpCerts,
+      PqCrypto,
+      PqKesScheme,
+      VrfParamsSeed,
+      PqPlutusBuiltins
+    }
     import VerificationCache.Bounds
     val on = VrfParamsSeed
       .fromBytes(Bytes(Vector.fill(32)(1.toByte)))
       .fold(fail("a seed is 32 bytes"))(
-        PqCrypto.Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader)
+        PqCrypto
+          .Enabled(_, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader, PqPlutusBuiltins.Closed)
       )
     assertEquals(Bounds.of(PqCrypto.Disabled), Bounds(100000, 4096, 16384, 200000, None))
     assertEquals(Bounds.of(on), Bounds(8192, 4096, 4096, 8192, Some(4096)))

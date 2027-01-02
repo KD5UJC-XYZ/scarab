@@ -23,7 +23,8 @@ import xyz.kd5ujc.scarab.crypto.pq.{
   PqShim,
   PqShimLibrary,
   PqVrfKey,
-  VrfParamsSeed
+  VrfParamsSeed,
+  PqPlutusBuiltins
 }
 import xyz.kd5ujc.scarab.crypto.pq.jvm.{
   FnDsaLeafSigner,
@@ -67,7 +68,7 @@ class PqPoolKeysSuite extends CatsEffectSuite:
   private def bytes(n: Int, b: Int): Bytes = Bytes(Vector.fill(n)(b.toByte))
   private val setup: VrfParamsSeed = VrfParamsSeed.fromBytes(bytes(32, 0x42)).get
   private def gate(scheme: PqKesScheme): PqCrypto.Enabled =
-    new PqCrypto.Enabled(setup, scheme, PqOpCerts.InEveryHeader)
+    new PqCrypto.Enabled(setup, scheme, PqOpCerts.InEveryHeader, PqPlutusBuiltins.Closed)
 
   private def get[A](e: Either[PqShim.Failure, A]): A = e.fold(f => fail(f.toString), identity)
   private def loaded[A](e: Either[ForgeError, A]): A = e.fold(f => fail(f.message), identity)
@@ -530,7 +531,10 @@ class PqPoolKeysSuite extends CatsEffectSuite:
         kesSignature = signature
       )
     val reusing =
-      new Verdicts.PostQuantum(network, PqCrypto.Enabled(setup, scheme, PqOpCerts.Reused))
+      new Verdicts.PostQuantum(
+        network,
+        PqCrypto.Enabled(setup, scheme, PqOpCerts.Reused, PqPlutusBuiltins.Closed)
+      )
     val inEveryHeader = new Verdicts.PostQuantum(network, gate(scheme))
     def verdict(verdicts: Verdicts, h: Header.Shelley) =
       verdicts.opCert(h, PqFixtures.slotsPerKesPeriod, PqFixtures.maxKesEvolutions)

@@ -12,7 +12,8 @@ import xyz.kd5ujc.scarab.crypto.pq.{
   PqShim,
   PqShimLibrary,
   PqVerifier,
-  VrfParamsSeed
+  VrfParamsSeed,
+  PqPlutusBuiltins
 }
 import xyz.kd5ujc.scarab.crypto.vrf.PraosVrfCertificate as Vrf
 import xyz.kd5ujc.scarab.ledger.era.TxLevel
@@ -31,9 +32,19 @@ class PqVerdictsSuite extends CatsEffectSuite:
       .fromBytes(get(Bytes.fromHex(PqFixtures.vrfParamsSeed)))
       .getOrElse(fail("the seed is not 32 bytes"))
 
-  private val sum6 = new PqCrypto.Enabled(seed, PqKesScheme.Sum6FnDsa512, PqOpCerts.InEveryHeader)
+  private val sum6 = new PqCrypto.Enabled(
+    seed,
+    PqKesScheme.Sum6FnDsa512,
+    PqOpCerts.InEveryHeader,
+    PqPlutusBuiltins.Closed
+  )
   private val compact =
-    new PqCrypto.Enabled(seed, PqKesScheme.HashedCompactSum6FnDsa512, PqOpCerts.InEveryHeader)
+    new PqCrypto.Enabled(
+      seed,
+      PqKesScheme.HashedCompactSum6FnDsa512,
+      PqOpCerts.InEveryHeader,
+      PqPlutusBuiltins.Closed
+    )
 
   private def leios: LeiosHeader = PqFixtures.header.getOrElse(fail("the header does not read"))
   private def header: Header.Shelley = leios.dijkstraView

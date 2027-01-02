@@ -21,12 +21,43 @@ object VrfParamsSeed:
   * [[Disabled]]: objects are refused (`ErrNotEnabled`, `config.go:25-29`).
   *
   * An enabled network signs headers with the KES scheme it names (`KESAlgorithm`,
-  * `config.go:71-76`) and carries its operational certificates as [[PqOpCerts]] says; here it votes
-  * with BLS keys: the settings this value has no field for are refused where the genesis is read.
+  * `config.go:71-76`), carries its operational certificates as [[PqOpCerts]] says and opens the
+  * Plutus builtins [[PqPlutusBuiltins]] says; here it votes with BLS keys: the settings this value
+  * has no field for are refused where the genesis is read.
   */
 enum PqCrypto:
   case Disabled
-  case Enabled(vrfParamsSeed: VrfParamsSeed, kes: PqKesScheme, opCerts: PqOpCerts)
+  case Enabled(
+      vrfParamsSeed: VrfParamsSeed,
+      kes: PqKesScheme,
+      opCerts: PqOpCerts,
+      plutusBuiltins: PqPlutusBuiltins
+  )
+
+  /** The Plutus builtins of the network: those [[Enabled]] names, and on a network whose setting is
+    * off the reference's alone (`PlutusBuiltinsActive`, gouroboros bf8e7766
+    * `pqcrypto/config.go:98-102`).
+    */
+  def scriptBuiltins: PqPlutusBuiltins = this match
+    case Disabled    => PqPlutusBuiltins.Closed
+    case on: Enabled => on.plutusBuiltins
+
+/** Whether the Plutus scripts of a post-quantum network may use the two prototype builtins of
+  * CIP-0206, `verifyMlDsaSignature` and `verifySlhDsaSignature` (`PlutusBuiltins`, gouroboros
+  * bf8e7766 `pqcrypto/config.go:59-65`, read from the Shelley genesis's `pqCrypto.plutusBuiltins`
+  * by dingo 679bebd `config/cardano/pq.go:38-41, 130`). No plutus release and no protocol version
+  * has them, so they exist only where the network opens them, and every node of it must agree: the
+  * switch decides which scripts are well formed. A Deviation of the pq-prototype branch, with no
+  * reference but Dingo's and plutigo's.
+  */
+enum PqPlutusBuiltins derives CanEqual:
+  /** The reference's builtins only, as on every other network. */
+  case Closed
+
+  /** The two builtins are open to PlutusV3 and PlutusV4 scripts at every protocol version (plutigo
+    * 5a9a468 `builtin/availability.go:335-342`).
+    */
+  case Cip0206
 
 /** How the headers of a post-quantum network carry the operational certificate (`OpCertReuse`,
   * gouroboros 21e6ecb575 `pqcrypto/config.go:53-57, 84-88`). A header in the other form is refused
