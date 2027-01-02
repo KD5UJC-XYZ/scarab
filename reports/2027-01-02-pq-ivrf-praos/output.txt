@@ -1,0 +1,41 @@
+1. Proof size = 32 * (1 + tree height) bytes; lifetime at one index per 1 s slot
+   2^16  proof  544 B   lifetime      0.76 days
+   2^17  proof  576 B   lifetime      1.52 days
+   2^18  proof  608 B   lifetime      3.03 days
+   2^19  proof  640 B   lifetime      6.07 days
+   2^20  proof  672 B   lifetime     12.14 days
+   2^23  proof  768 B   lifetime     97.09 days
+   2^25  proof  832 B   lifetime    388.36 days
+   public key (root) 32 B; no value needs sending: it is recomputed from the proof
+2. Accept and refuse, tree 2^16
+   ok  honest evaluation: accepted
+   ok  same proof, next slot: refused
+   ok  value of another slot, this slot's path: refused
+   ok  altered value v: refused
+   ok  altered path: refused
+   ok  another key's root: refused
+   ok  index past the tree: refused
+3. Cost (CPython hashlib, one core; verify repeats one proof, warm)
+   keygen 2^16:   196,607 hashes,   0.14 s
+   keygen 2^18:   786,431 hashes,   0.53 s
+   keygen 2^20: 3,145,727 hashes,   2.21 s
+   eval 4.0 us, verify 16.2 us at 2^20
+   keygen 2^23: 25,165,823 hashes, about 18 s at this rate (extrapolated, not run); tree digests 512 MiB raw
+   keygen 2^25: 100,663,295 hashes, about 71 s at this rate (extrapolated, not run); tree digests 2048 MiB raw
+4. Leader check and nonce value from one output, 86,400 slots, f = 0.05
+   stake 0.01: led    37, expected     44.3
+   stake 0.05: led   213, expected    221.3
+   stake 0.20: led   886, expected    881.8
+   top bit of leader value equals top bit of nonce value in 0.4984 of slots (0.5 if unrelated)
+5. Why the root must be fixed before the epoch nonce is known (86,400 slots, stake 0.01, f = 0.05)
+   expected slots led: 44.3; mean over the 256 seeds: 44.6
+   root chosen after the nonce, best of    1 seeds:  32 slots
+   root chosen after the nonce, best of    4 seeds:  64 slots
+   root chosen after the nonce, best of   16 seeds:  64 slots
+   root chosen after the nonce, best of   64 seeds:  64 slots
+   root chosen after the nonce, best of  256 seeds:  64 slots
+   that best seed under 8 other test nonces, not used to select it: [45, 38, 51, 48, 40, 33, 42, 44], mean 42.6
+6. Two pool ids, one root: what the first pool's published proof is worth to the second (86,400 slots, both stake 0.02). No registration rule or chain is modelled.
+   input = H(slot, nonce): A led   79 slots; B's reuse verifies in   79, and is under B's threshold in   79
+   pool id in the input : A led   94 slots; B's reuse verifies in   94, and is under B's threshold in    0
+   only slots in which A published a proof are considered
