@@ -6,6 +6,7 @@ import io.circe.{ACursor, Json, JsonObject}
 import xyz.kd5ujc.scarab.codec.{Bytes, Cbor, DomainError, Node, Value}
 import xyz.kd5ujc.scarab.crypto.bls.{
   BlsError,
+  FnDsaVoteKey,
   FnDsaVotes,
   ProofOfPossession,
   VerificationKey,
@@ -142,7 +143,7 @@ object GenesisPoolFields:
       shelley: Json
   ): Either[
     ConfigError,
-    Map[state.KeyHash[state.StakePool], xyz.kd5ujc.scarab.crypto.bls.FnDsaVoteKey]
+    Map[state.KeyHash[state.StakePool], FnDsaVoteKey]
   ] =
     shelley.hcursor
       .downField("staking")

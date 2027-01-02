@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.node
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.DomainError
+import xyz.kd5ujc.scarab.crypto.bls.VoteScheme
 import xyz.kd5ujc.scarab.ledger.{Header, LeiosHeader}
 import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify, ReferenceBuild}
 
@@ -17,8 +18,7 @@ import xyz.kd5ujc.scarab.protocol.{HfcHeader, LeiosNotify, ReferenceBuild}
 final class AnnouncedHeaders(
     byronEpochSlots: BigInt,
     referenceBuild: ReferenceBuild = ReferenceBuild.Leios,
-    override val voteScheme: xyz.kd5ujc.scarab.crypto.bls.VoteScheme =
-      xyz.kd5ujc.scarab.crypto.bls.VoteScheme.Bls
+    override val voteScheme: VoteScheme = VoteScheme.Bls
 ) extends LeiosNotify.AnnouncementReader:
   def read(header: HfcHeader): Either[DomainError, Unit] = header match
     case HfcHeader.Supported(h) => Header.fromNtN(h, byronEpochSlots, referenceBuild).void
