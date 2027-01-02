@@ -297,6 +297,10 @@ class FnDsaVotesSuite extends munit.FunSuite:
     case BadSigners
     case Undecodable
 
+  /** Each vote-list case by name. The three objects that are no CIP-0206 signature object (kind
+    * PublicKey, an empty body, version 0x02) are `Undecodable`: this node refuses them where the
+    * block is read, Dingo where it validates the certificate.
+    */
   private val listOutcomes: Map[String, Outcome] =
     import Outcome.*, VoteListFault.*
     Map(
@@ -316,7 +320,6 @@ class FnDsaVotesSuite extends munit.FunSuite:
       "listed voter whose bit is clear (equal counts)" -> Refused(NotSigned(2)),
       "list is a 48-byte BLS signature" -> Refused(NotAVoteList),
       "list is an FN-DSA-512 signature object (alg 0xf001)" -> Refused(NotAVoteList),
-      // the three objects no signature object of CIP-0206 is: refused where the block is read
       "vote-list alg with kind PublicKey" -> Undecodable,
       "vote-list object with empty body" -> Undecodable,
       "vote-list object with version 0x02" -> Undecodable,
