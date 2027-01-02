@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.ledger
 
+import xyz.kd5ujc.scarab.crypto.pq.PqCrypto
 import xyz.kd5ujc.scarab.plutus.PlutusBackend
 import xyz.kd5ujc.scarab.protocol.ReferenceBuild
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
@@ -29,11 +30,13 @@ object PlutusReleases:
     case ReferenceBuild.Release11_2 => PlutusRelease.Plutus1_71
     case ReferenceBuild.Leios       => PlutusRelease.Plutus1_73
 
-  /** The node's backend for `build` and a maximum heap of `maxHeap` bytes
-    * ([[PlutusBackend.forHeap]]).
+  /** The node's backend for `build`, a network whose post-quantum setting is `network` and a
+    * maximum heap of `maxHeap` bytes ([[PlutusBackend.forHeap]]): the Plutus builtins are the
+    * reference's, and on a network of Dingo's post-quantum prototype whose genesis opens them the
+    * CIP-0206 prototype's too ([[PqCrypto.scriptBuiltins]]).
     */
-  def backend(build: ReferenceBuild, maxHeap: Long): PlutusBackend =
-    PlutusBackend.forHeap(maxHeap, of(build))
+  def backend(build: ReferenceBuild, network: PqCrypto, maxHeap: Long): PlutusBackend =
+    PlutusBackend.forHeap(maxHeap, of(build), network.scriptBuiltins)
 
   /** A backend for `build` whose program cache is not sized for a heap, for the tools and the
     * suites ([[PlutusBackend.forRelease]]).

@@ -41,17 +41,12 @@ object PlutusBackend:
       of(ScarabEvaluator.Interpreter()(using release, PqPlutusBuiltins.Closed))
 
   /** The node's backend for a maximum heap of `maxHeap` bytes, of the plutus release of the build
-    * it mirrors: an interpreter of Scarab's own evaluator of its own, whose program cache is
-    * bounded by the heap ([[ScarabEvaluator.programs]]), as evaluator, decoder and interruptible
-    * evaluator.
+    * it mirrors and the Plutus builtins of its network: an interpreter of Scarab's own evaluator of
+    * its own, whose program cache is bounded by the heap ([[ScarabEvaluator.programs]]), as
+    * evaluator, decoder and interruptible evaluator.
     */
-  def forHeap(maxHeap: Long, release: PlutusRelease): PlutusBackend =
-    of(
-      ScarabEvaluator.Interpreter(ScarabEvaluator.programs(maxHeap))(using
-        release,
-        PqPlutusBuiltins.Closed
-      )
-    )
+  def forHeap(maxHeap: Long, release: PlutusRelease, builtins: PqPlutusBuiltins): PlutusBackend =
+    of(ScarabEvaluator.Interpreter(ScarabEvaluator.programs(maxHeap))(using release, builtins))
 
   private def of(interpreter: ScarabEvaluator.Interpreter): PlutusBackend =
     PlutusBackend(interpreter, interpreter, ScarabEvaluator.interruptible(interpreter))
