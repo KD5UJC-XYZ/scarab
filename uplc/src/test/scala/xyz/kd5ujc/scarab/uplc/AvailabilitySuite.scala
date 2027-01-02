@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.Availability.{Arrival, Batch, Refusal}
 import xyz.kd5ujc.scarab.uplc.PlutusLanguage.*
 import xyz.kd5ujc.scarab.uplc.SemanticsVariant.*
@@ -11,14 +12,15 @@ import xyz.kd5ujc.scarab.uplc.SemanticsVariant.*
 final class AvailabilitySuite extends munit.FunSuite:
   /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
   private given PlutusRelease = PlutusRelease.Plutus1_71
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
 
   private def pv(n: Int): ProtocolMajor = ProtocolMajor(n)
   private val Protocols = (0 to 14).map(pv)
 
-  test("the batches hold every builtin exactly once") {
+  test("the batches hold every builtin of the reference exactly once, and no prototype builtin") {
     val all = Batch.values.toVector.flatMap(_.builtins)
-    assertEquals(all.size, DefaultFun.values.length)
-    assertEquals(all.toSet, DefaultFun.values.toSet)
+    assertEquals(all.size, DefaultFun.reference.length)
+    assertEquals(all.toSet, DefaultFun.reference.toSet)
   }
 
   test("batch 7 is available to no language at any protocol") {
@@ -138,4 +140,25 @@ final class AvailabilitySuite extends munit.FunSuite:
     assert(!Arrival.Future.reachedBy(pv(Int.MaxValue)))
     assert(Arrival.At(pv(11)).reachedBy(pv(11)))
     assert(!Arrival.At(pv(11)).reachedBy(pv(10)))
+  }
+
+  // plutigo 5a9a468 `IsCIP0206PrototypeBuiltin` (`builtin/availability.go:335-342`)
+  test(
+    "the CIP-0206 builtins: V3 and V4 at every protocol where the network opens them, else none"
+  ) {
+    for language <- PlutusLanguage.values; p <- Protocols :+ pv(Int.MaxValue) do
+      val closed = Availability.builtins(language, p)
+      val open = Availability.builtins(language, p)(using summon[PlutusRelease])(using
+        PqPlutusBuiltins.Cip0206
+      )
+      assertEquals(closed.intersect(DefaultFun.Prototype), Set.empty[DefaultFun], s"$language $p")
+      language match
+        case V3 | V4 => assertEquals(open, closed ++ DefaultFun.Prototype, s"$language $p")
+        case V1 | V2 => assertEquals(open, closed, s"$language $p")
+    assertEquals(
+      Availability.checkBuiltin(V2, pv(11), DefaultFun.VerifyMlDsaSignature)(using
+        summon[PlutusRelease]
+      )(using PqPlutusBuiltins.Cip0206),
+      Left(Refusal.BuiltinNotAvailable(DefaultFun.VerifyMlDsaSignature, V2, pv(11)))
+    )
   }

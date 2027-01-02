@@ -15,7 +15,10 @@ Read by `PqObjectSuite` (crypto): the eight encoding vectors and the eight rejec
 verification vectors against `VerifyObject` through the library, where `failure` is a malformed pair
 (mismatched schemes, or an object of the wrong kind). The builtin a vector names is not modelled: a
 vector whose only fault is the builtin it is given to (an SLH-DSA pair handed to `verifyMlDsaSignature`)
-verifies here, as it does in gouroboros's `VerifyObject`, and the suite says so.
+verifies here, as it does in gouroboros's `VerifyObject`, and the suite says so. Read by `Cip0206Suite`
+(uplc): the sixteen verification vectors through the two builtins they name, where the builtin is modelled and
+such a vector fails as plutigo's does; the file is the one plutigo tests them with (`cek/testdata/cip0206-test-vectors.json`
+at `5a9a468dbe59`, the same bytes).
 
 ## CIP-0213 test vectors
 

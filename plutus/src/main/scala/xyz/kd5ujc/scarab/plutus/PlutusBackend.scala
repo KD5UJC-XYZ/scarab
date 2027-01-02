@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.plutus
 
 import cats.Id
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
 
 /** The evaluator and the script decoder, which share their caches: what the node's rules, its
@@ -37,7 +38,7 @@ object PlutusBackend:
   def forRelease(release: PlutusRelease): PlutusBackend = release match
     case PlutusRelease.Plutus1_71 => default
     case PlutusRelease.Plutus1_72 | PlutusRelease.Plutus1_73 =>
-      of(ScarabEvaluator.Interpreter()(using release))
+      of(ScarabEvaluator.Interpreter()(using release, PqPlutusBuiltins.Closed))
 
   /** The node's backend for a maximum heap of `maxHeap` bytes, of the plutus release of the build
     * it mirrors: an interpreter of Scarab's own evaluator of its own, whose program cache is
@@ -45,7 +46,12 @@ object PlutusBackend:
     * evaluator.
     */
   def forHeap(maxHeap: Long, release: PlutusRelease): PlutusBackend =
-    of(ScarabEvaluator.Interpreter(ScarabEvaluator.programs(maxHeap))(using release))
+    of(
+      ScarabEvaluator.Interpreter(ScarabEvaluator.programs(maxHeap))(using
+        release,
+        PqPlutusBuiltins.Closed
+      )
+    )
 
   private def of(interpreter: ScarabEvaluator.Interpreter): PlutusBackend =
     PlutusBackend(interpreter, interpreter, ScarabEvaluator.interruptible(interpreter))

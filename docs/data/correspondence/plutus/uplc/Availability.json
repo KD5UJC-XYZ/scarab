@@ -21,5 +21,13 @@
   "enum uplc.Availability.Refusal": null,
   "object uplc.Availability": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "def uplc.Availability.prototype"
+   ],
+   "reason": "Where the CIP-0206 prototype builtins of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there: no plutus release has them, so the reference has no counterpart; plutigo 5a9a468 opens them: PlutusV3 and PlutusV4 at every protocol on a network whose genesis sets pqCrypto.plutusBuiltins (IsCIP0206PrototypeBuiltin, builtin/availability.go:335-342; syn/program_validation.go:157-170)"
+  }
+ ],
  "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/Availability.scala"
 }

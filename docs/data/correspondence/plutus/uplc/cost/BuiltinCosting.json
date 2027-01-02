@@ -7,5 +7,15 @@
   "def uplc.cost.BuiltinCosting.of": null,
   "object uplc.cost.BuiltinCosting": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "object uplc.cost.BuiltinCosting.Cip0206Costs",
+    "val uplc.cost.BuiltinCosting.Cip0206Costs.verifyMlDsaSignature",
+    "val uplc.cost.BuiltinCosting.Cip0206Costs.verifySlhDsaSignature"
+   ],
+   "reason": "The fixed costs of the CIP-0206 prototype builtins of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there: no plutus release has them, so the reference has no counterpart; plutigo 5a9a468 gives them, named by no cost-model parameter (cek/cost_model_builtins.go:748-790)"
+  }
+ ],
  "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/cost/BuiltinCosting.scala"
 }

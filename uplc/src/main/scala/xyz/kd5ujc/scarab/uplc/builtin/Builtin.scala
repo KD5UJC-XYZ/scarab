@@ -186,6 +186,11 @@ enum EvaluationFailure:
   /** `multiIndexArray` (`PlutusCore/Arrays.hs:48-69`, plutus 1.70.0.0). */
   case ArrayIndices(failure: extended.ArrayFailure)
 
+  /** A malformed object of a CIP-0206 prototype builtin (plutigo 5a9a468
+    * `cek/pq_signature.go:186-193`), of no plutus release.
+    */
+  case Cip0206Object(function: DefaultFun, failure: extended.Cip0206Failure)
+
   /** The text the reference emits as a log line for this failure (its argument to `fail`, which
     * `BuiltinResult` turns into a log, `Builtin/Result.hs:88-90`, plutus 1.70.0.0), or none where
     * it emits none.
@@ -197,25 +202,27 @@ enum EvaluationFailure:
     case EmptyList                        => Some("Expected a non-empty list but got an empty one")
     case UnexpectedData(shape) =>
       Some(s"Expected the ${shape.constructor} constructor but got a different one")
-    case InvalidUtf8             => Some("decodeUtf8: invalid input")
-    case Bls(failure)            => Some(failure.message)
-    case SignatureInput(failure) => Some(failure.lines.mkString("\n"))
-    case Bitwise(failure)        => Some(failure.lines.mkString("\n"))
-    case ExpMod(failure)         => Some(failure.lines.mkString("\n"))
-    case ValueOperation(failure) => Some(failure.lines.mkString("\n"))
-    case Defect(_, _)            => None
-    case ArrayIndices(failure)   => Some(failure.lines.mkString("\n"))
+    case InvalidUtf8               => Some("decodeUtf8: invalid input")
+    case Bls(failure)              => Some(failure.message)
+    case SignatureInput(failure)   => Some(failure.lines.mkString("\n"))
+    case Bitwise(failure)          => Some(failure.lines.mkString("\n"))
+    case ExpMod(failure)           => Some(failure.lines.mkString("\n"))
+    case ValueOperation(failure)   => Some(failure.lines.mkString("\n"))
+    case Defect(_, _)              => None
+    case ArrayIndices(failure)     => Some(failure.lines.mkString("\n"))
+    case Cip0206Object(_, failure) => Some(failure.lines.mkString("\n"))
 
   /** The lines the reference emits for this failure, one per `emit` or `fail`, which is what the
     * machine logs ([[Outcome.failed]]); [[message]] joins them for a single-line rendering.
     */
   def logs: Vector[String] = this match
-    case SignatureInput(failure) => failure.lines
-    case Bitwise(failure)        => failure.lines
-    case ExpMod(failure)         => failure.lines
-    case ValueOperation(failure) => failure.lines
-    case ArrayIndices(failure)   => failure.lines
-    case other                   => other.message.toVector
+    case SignatureInput(failure)   => failure.lines
+    case Bitwise(failure)          => failure.lines
+    case ExpMod(failure)           => failure.lines
+    case ValueOperation(failure)   => failure.lines
+    case ArrayIndices(failure)     => failure.lines
+    case Cip0206Object(_, failure) => failure.lines
+    case other                     => other.message.toVector
 
 /** The constructor of `Data` a deconstructing builtin expects. */
 enum DataShape:

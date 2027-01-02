@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.uplc
 
 import java.util.Locale
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.Signature.Notation.*
 
 /** The builtin functions of plutus 1.70.0.0 (`507cab8c`; 1.71.0.0 has the same list and tags), the
@@ -12,6 +13,12 @@ import xyz.kd5ujc.scarab.uplc.Signature.Notation.*
   * `toBuiltinMeaning` (`Builtins.hs:1092-2528`). The Scaladoc of a case gives the lines of its
   * declaration, its tag and its meaning in that file. Which builtins a script may use is
   * [[Availability]]'s.
+  *
+  * The last two cases are no builtin of any plutus release: they are the CIP-0206 prototype
+  * builtins of Dingo's post-quantum prototype (plutigo 5a9a468 `builtin/default_function.go:
+  * 168-171`), kept to the pq-prototype branch as a Deviation ([[Prototype]]). The reference's table
+  * ([[fromFlatTag]]) does not hold them; only a network that opens them reads their tags
+  * ([[Availability.builtins]]).
   */
 enum DefaultFun(val flatTag: Int, val signature: Signature):
   /** `Builtins.hs:92` (declaration), `2569` (Flat tag), `1099` (meaning), plutus 1.70.0.0. */
@@ -341,6 +348,19 @@ enum DefaultFun(val flatTag: Int, val signature: Signature):
   /** `Builtins.hs:228` (declaration), `2674` (Flat tag), `2520` (meaning), plutus 1.70.0.0. */
   case DropPolicies extends DefaultFun(105, Signature(0)(list(bytestring), value)(value))
 
+  /** CIP-0206's ML-DSA verification, of no plutus release: a key object, the message and a
+    * signature object (plutigo 5a9a468 `builtin/default_function.go:170, 442, 577`;
+    * `cek/pq_signature.go:198-203`).
+    */
+  case VerifyMlDsaSignature
+      extends DefaultFun(106, Signature(0)(bytestring, bytestring, bytestring)(bool))
+
+  /** CIP-0206's SLH-DSA verification, of no plutus release (plutigo 5a9a468
+    * `builtin/default_function.go:171, 443, 578`; `cek/pq_signature.go:205-210`).
+    */
+  case VerifySlhDsaSignature
+      extends DefaultFun(107, Signature(0)(bytestring, bytestring, bytestring)(bool))
+
   /** The name in the textual syntax: the constructor's name with its first letter in lower case
     * (`instance Pretty DefaultFun`, `Builtins.hs:232-239`, plutus 1.70.0.0).
     */
@@ -355,13 +375,30 @@ enum DefaultFun(val flatTag: Int, val signature: Signature):
   def forces: Int = signature.forces
 
 object DefaultFun:
-  private lazy val byTag: Map[Int, DefaultFun] = values.iterator.map(f => f.flatTag -> f).toMap
+  /** The CIP-0206 prototype builtins, which no plutus release has. */
+  val Prototype: Set[DefaultFun] = Set(VerifyMlDsaSignature, VerifySlhDsaSignature)
+
+  /** The builtins of the reference's `DefaultFun`, in its order. */
+  lazy val reference: Vector[DefaultFun] = values.toVector.filterNot(Prototype.contains)
+
+  private lazy val byTag: Map[Int, DefaultFun] = reference.iterator.map(f => f.flatTag -> f).toMap
+  private lazy val prototypeByTag: Map[Int, DefaultFun] =
+    byTag ++ Prototype.iterator.map(f => f.flatTag -> f)
   private lazy val byName: Map[String, DefaultFun] = values.iterator.map(f => f.name -> f).toMap
 
-  /** The builtin of a Flat tag; the decoder refuses any other tag (`Builtins.hs:2784`, plutus
-    * 1.70.0.0).
+  /** The builtin of a Flat tag in the reference's table; the decoder refuses any other tag
+    * (`Builtins.hs:2784`, plutus 1.70.0.0).
     */
   def fromFlatTag(tag: Int): Option[DefaultFun] = byTag.get(tag)
+
+  /** The builtin of a Flat tag on a network whose Plutus builtins are `builtins`: the reference's
+    * table, and tags 106 and 107 where the network opens the CIP-0206 builtins, as plutigo 5a9a468
+    * reads every tag up to `MaxDefaultFunction` (`syn/program_validation.go:157-160`) and then asks
+    * whether the builtin is available.
+    */
+  def fromFlatTag(tag: Int, builtins: PqPlutusBuiltins): Option[DefaultFun] = builtins match
+    case PqPlutusBuiltins.Closed  => byTag.get(tag)
+    case PqPlutusBuiltins.Cip0206 => prototypeByTag.get(tag)
 
   /** The builtin of a name of the textual syntax. */
   def fromName(name: String): Option[DefaultFun] = byName.get(name)

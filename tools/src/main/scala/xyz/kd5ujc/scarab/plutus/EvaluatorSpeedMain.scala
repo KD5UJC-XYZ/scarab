@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.plutus
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import io.circe.Json
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
@@ -42,6 +43,7 @@ import xyz.kd5ujc.scarab.uplc.ledger.{
 object EvaluatorSpeedMain:
   /** Plutus 1.71.0.0, the release of the mainnet lineage this tool measures. */
   private given PlutusRelease = PlutusRelease.Plutus1_71
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
 
   private final case class Corpus(name: String, requests: Vector[(String, EvalRequest)])
 

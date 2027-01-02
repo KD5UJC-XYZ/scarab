@@ -2,6 +2,7 @@
 package xyz.kd5ujc.scarab.uplc.flat
 
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.{Availability, PlutusLanguage, PlutusRelease, Program, ProtocolMajor}
 
 /** Why the ledger refuses to deserialise a script: the reference's `ScriptDecodeError`
@@ -67,7 +68,7 @@ object SerialisedScript:
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       script: Bytes
-  )(using PlutusRelease): Either[ScriptDecodeError, Program] =
+  )(using PlutusRelease)(using PqPlutusBuiltins): Either[ScriptDecodeError, Program] =
     val introduced = Availability.languageIntroducedIn(language)
     for
       _ <- Either.cond(

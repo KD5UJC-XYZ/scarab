@@ -126,7 +126,7 @@ object FlatGen:
     val leaves = Gen.oneOf(
       words.map(w => Term.variable(DeBruijn(w))),
       constants.map(Term.constant),
-      Gen.oneOf(DefaultFun.values.toSeq).map(Term.builtin),
+      Gen.oneOf(DefaultFun.reference).map(Term.builtin),
       Gen.const(Term.error)
     )
     if depth <= 0 then leaves

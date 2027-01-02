@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.uplc.flat
 
 import scala.annotation.tailrec
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.{
   Availability,
   DeBruijn,
@@ -19,27 +20,35 @@ import xyz.kd5ujc.scarab.uplc.{
 
 /** The predicates `decodeProgram` takes (`UntypedPlutusCore/Core/Instance/Flat.hs:233-244`, plutus
   * 1.70.0.0 `507cab8c`): on the type of each constant before its value is read, on each builtin as
-  * it is read, and on the number of fields of each `constr` once they are read.
+  * it is read, and on the number of fields of each `constr` once they are read; and, on a network
+  * of Dingo's post-quantum prototype, which table of Flat tags names the builtins (`builtins`,
+  * [[DefaultFun.fromFlatTag]]).
   */
 final case class Checks(
     constant: DefaultUni => Either[Availability.Refusal, Unit],
     builtin: DefaultFun => Either[Availability.Refusal, Unit],
-    constrFields: Int => Either[Availability.Refusal, Unit]
+    constrFields: Int => Either[Availability.Refusal, Unit],
+    builtins: PqPlutusBuiltins
 )
 
 object Checks:
   private val pass: Either[Availability.Refusal, Unit] = Right(())
 
-  /** None, as for an `UnrestrictedProgram` (`Flat.hs:288-305`, plutus 1.70.0.0). */
-  val unrestricted: Checks = Checks(_ => pass, _ => pass, _ => pass)
+  /** None, as for an `UnrestrictedProgram` (`Flat.hs:288-305`, plutus 1.70.0.0), over the
+    * reference's table of builtins: the CIP-0206 prototype's tags stay unknown, as they are to the
+    * reference.
+    */
+  val unrestricted: Checks = Checks(_ => pass, _ => pass, _ => pass, PqPlutusBuiltins.Closed)
 
   /** Those of the ledger's decoder for a script of `language` at `protocol` (`scriptCBORDecoder`,
     * `PlutusLedgerApi/Common/SerialisedScript.hs:195-234`, plutus 1.70.0.0): the builtins available
-    * to the language it is evaluated as (`builtinsAvailableIn`) and the release's bounds on a
-    * constant's type and the fields of a `constr` ([[Availability.maxBounds]]), computed once for
-    * the whole program.
+    * to the language it is evaluated as (`builtinsAvailableIn`, and the CIP-0206 builtins where the
+    * network opens them) and the release's bounds on a constant's type and the fields of a `constr`
+    * ([[Availability.maxBounds]]), computed once for the whole program.
     */
-  def ledger(language: PlutusLanguage, protocol: ProtocolMajor)(using PlutusRelease): Checks =
+  def ledger(language: PlutusLanguage, protocol: ProtocolMajor)(using
+      PlutusRelease
+  )(using PqPlutusBuiltins): Checks =
     val available = Availability.builtins(language, protocol)
     // the set by ordinal, so that the check of each builtin read is an index and not a lookup in
     // the set, which was about a sixth of the decoding of mainnet's scripts of epoch 493 (#1529)
@@ -52,7 +61,8 @@ object Checks:
           (),
           Availability.Refusal.BuiltinNotAvailable(fun, language, protocol)
         ),
-      fields => Availability.checkConstrFields(protocol, fields)
+      fields => Availability.checkConstrFields(protocol, fields),
+      summon[PqPlutusBuiltins]
     )
 
 /** The Flat decoder of programs (`decodeProgram` and `decodeTerm`,
@@ -125,7 +135,7 @@ object FlatDecoder:
       case 7 =>
         input.bits(from, 7).flatMap { case Got(t, next) =>
           DefaultFun
-            .fromFlatTag(t)
+            .fromFlatTag(t, checks.builtins)
             .toRight(FlatError.UnknownBuiltinTag(t))
             .flatMap(fun => refused(checks.builtin(fun)).map(_ => Got(Term.builtin(fun), next)))
         }

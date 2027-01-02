@@ -87,6 +87,14 @@ object ExtendedDenotations:
   private def valueResult[A](result: Either[ValueFailure, A])(constant: A => Constant): Result =
     result.leftMap(f => failed(EvaluationFailure.ValueOperation(f))).map(constant)
 
+  private def cip0206(function: DefaultFun)(result: Cip0206.Verdict): Result =
+    result
+      .leftMap {
+        case f: Cip0206Failure => failed(EvaluationFailure.Cip0206Object(function, f))
+        case d: LibraryDefect  => failed(EvaluationFailure.Defect(function, d))
+      }
+      .map(bool)
+
   private def verdict(function: DefaultFun)(result: Verified): Result =
     result
       .leftMap {
@@ -146,6 +154,18 @@ object ExtendedDenotations:
       ),
       VerifySchnorrSecp256k1Signature -> three[Bytes, Bytes, Bytes]((k, m, s) =>
         verdict(VerifySchnorrSecp256k1Signature)(Signatures.verifySchnorr(k, m, s))
+      )
+    )
+
+    // The CIP-0206 prototype's signatures (plutigo 5a9a468 `cek/pq_signature.go:154-210`), of no
+    // plutus release: key object, message, signature object. Only a network that opens them
+    // decodes a script that names them ([[xyz.kd5ujc.scarab.uplc.Availability.prototype]]).
+    val prototype: Map[DefaultFun, Denotation] = Map(
+      VerifyMlDsaSignature -> three[Bytes, Bytes, Bytes]((k, m, s) =>
+        cip0206(VerifyMlDsaSignature)(Cip0206.verify(Cip0206Family.MlDsa, k, m, s))
+      ),
+      VerifySlhDsaSignature -> three[Bytes, Bytes, Bytes]((k, m, s) =>
+        cip0206(VerifySlhDsaSignature)(Cip0206.verify(Cip0206Family.SlhDsa, k, m, s))
       )
     )
 
@@ -318,4 +338,4 @@ object ExtendedDenotations:
     )
 
     hashes ++ signatures ++ g1Operations ++ g2Operations ++ pairing ++ conversions ++
-      bitwiseOperations ++ modularExponentiation ++ arrays ++ values ++ batch7
+      bitwiseOperations ++ modularExponentiation ++ arrays ++ values ++ batch7 ++ prototype

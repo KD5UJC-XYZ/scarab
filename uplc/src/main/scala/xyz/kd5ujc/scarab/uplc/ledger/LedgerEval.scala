@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.uplc.ledger
 
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.{
   Constant,
   PlutusData,
@@ -164,7 +165,7 @@ object LedgerEval:
       mode: BudgetMode,
       script: Bytes,
       args: Vector[PlutusData]
-  )(using PlutusRelease): LedgerOutcome =
+  )(using PlutusRelease)(using PqPlutusBuiltins): LedgerOutcome =
     guarded[LedgerOutcome](
       agreeing(context).fold[LedgerOutcome](
         ScriptResult.Unavailable(_),
@@ -185,14 +186,14 @@ object LedgerEval:
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       script: Bytes
-  )(using PlutusRelease): Either[NotAdmitted, Program] =
+  )(using PlutusRelease)(using PqPlutusBuiltins): Either[NotAdmitted, Program] =
     guarded(admitting(language, protocol, script))(reason => Left(ScriptResult.Unavailable(reason)))
 
   private def admitting(
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       script: Bytes
-  )(using PlutusRelease): Either[NotAdmitted, Program] =
+  )(using PlutusRelease)(using PqPlutusBuiltins): Either[NotAdmitted, Program] =
     SerialisedScript
       .deserialiseScript(language, protocol, script)
       .leftMap(LedgerOutcome.Refused(_))
@@ -297,7 +298,7 @@ object PlutusV1:
   def deserialiseScript(
       protocol: ProtocolMajor,
       script: Bytes
-  )(using PlutusRelease): Either[LedgerEval.NotAdmitted, Program] =
+  )(using PlutusRelease)(using PqPlutusBuiltins): Either[LedgerEval.NotAdmitted, Program] =
     LedgerEval.deserialiseScript(language, protocol, script)
 
   def evaluateScriptCounting(
@@ -333,7 +334,7 @@ object PlutusV2:
   def deserialiseScript(
       protocol: ProtocolMajor,
       script: Bytes
-  )(using PlutusRelease): Either[LedgerEval.NotAdmitted, Program] =
+  )(using PlutusRelease)(using PqPlutusBuiltins): Either[LedgerEval.NotAdmitted, Program] =
     LedgerEval.deserialiseScript(language, protocol, script)
 
   def evaluateScriptCounting(
@@ -370,7 +371,7 @@ object PlutusV3:
   def deserialiseScript(
       protocol: ProtocolMajor,
       script: Bytes
-  )(using PlutusRelease): Either[LedgerEval.NotAdmitted, Program] =
+  )(using PlutusRelease)(using PqPlutusBuiltins): Either[LedgerEval.NotAdmitted, Program] =
     LedgerEval.deserialiseScript(language, protocol, script)
 
   def evaluateScriptCounting(

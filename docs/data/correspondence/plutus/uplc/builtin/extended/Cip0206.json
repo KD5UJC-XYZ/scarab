@@ -1,0 +1,19 @@
+{
+ "glue": [
+  {
+   "definitions": [
+    "class uplc.builtin.extended.Cip0206Scheme",
+    "def uplc.builtin.extended.Cip0206.verify",
+    "def uplc.builtin.extended.Cip0206Failure#lines",
+    "def uplc.builtin.extended.Cip0206Family#scheme",
+    "enum uplc.builtin.extended.Cip0206Failure",
+    "enum uplc.builtin.extended.Cip0206Family",
+    "enum uplc.builtin.extended.Cip0206Part",
+    "object uplc.builtin.extended.Cip0206",
+    "type uplc.builtin.extended.Cip0206.Verdict"
+   ],
+   "reason": "The meaning of the CIP-0206 prototype builtins of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there: no plutus release has them, so the reference has no counterpart; plutigo 5a9a468 gives them (cek/pq_signature.go:33-210): the versioned key and signature objects checked in its order, its failures and their words, and pure ML-DSA and SLH-DSA with an empty context"
+  }
+ ],
+ "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/builtin/extended/Cip0206.scala"
+}

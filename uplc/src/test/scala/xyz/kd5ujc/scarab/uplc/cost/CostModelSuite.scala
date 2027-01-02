@@ -60,8 +60,10 @@ final class CostModelSuite extends munit.FunSuite:
     }
   }
 
-  test("every builtin has an entry in every variant; 1.70.0.0 had none for the policy filters") {
-    val expected = DefaultFun.values.map(_.name).toSet
+  test(
+    "every builtin of the reference has an entry in every variant; 1.70.0.0 had none for the policy filters"
+  ) {
+    val expected = DefaultFun.reference.map(_.name).toSet
     Variants.foreach { variant =>
       assertEquals(DefaultCostModels.builtins(variant), expected, s"variant $variant")
     }
@@ -98,16 +100,17 @@ final class CostModelSuite extends munit.FunSuite:
     // the inventory is the 1.70.0.0 costing oracle's: A to E, without the policy filters' models
     DefaultCostModels.Variants170.foreach { variant =>
       val tags = shapes(variant).tags
-      DefaultFun.values.map(_.name).filterNot(Set("keepPolicies", "dropPolicies")).foreach { name =>
-        Vector("cpu", "memory").foreach { part =>
-          val expected = inventory.hcursor
-            .downField(variant.toString)
-            .downField(name)
-            .get[Vector[String]](part)
-            .fold(e => fail(s"$variant $name $part: ${e.message}"), identity)
-          val actual = tags.filter((key, _) => key.startsWith(s"$name-$part-")).map(_._2)
-          assertEquals(actual, expected, s"$variant $name $part")
-        }
+      DefaultFun.reference.map(_.name).filterNot(Set("keepPolicies", "dropPolicies")).foreach {
+        name =>
+          Vector("cpu", "memory").foreach { part =>
+            val expected = inventory.hcursor
+              .downField(variant.toString)
+              .downField(name)
+              .get[Vector[String]](part)
+              .fold(e => fail(s"$variant $name $part: ${e.message}"), identity)
+            val actual = tags.filter((key, _) => key.startsWith(s"$name-$part-")).map(_._2)
+            assertEquals(actual, expected, s"$variant $name $part")
+          }
       }
     }
   }

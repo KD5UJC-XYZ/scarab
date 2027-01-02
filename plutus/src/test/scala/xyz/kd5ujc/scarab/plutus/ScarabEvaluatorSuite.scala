@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.plutus
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import munit.FunSuite
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.plutus.FlatProgram.*
@@ -25,6 +26,7 @@ import xyz.kd5ujc.scarab.uplc.ledger.{
 class ScarabEvaluatorSuite extends FunSuite:
   /** Plutus 1.71.0.0, the release of [[ScarabEvaluator.interpreter]]. */
   private given PlutusRelease = PlutusRelease.Plutus1_71
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
 
   private val scarab = ScarabEvaluator.interpreter
 

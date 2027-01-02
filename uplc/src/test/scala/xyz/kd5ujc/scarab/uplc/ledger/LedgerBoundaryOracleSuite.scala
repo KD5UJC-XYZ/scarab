@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.ledger
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import io.circe.{Decoder, Json}
 import java.nio.charset.StandardCharsets
@@ -22,6 +23,7 @@ import xyz.kd5ujc.scarab.uplc.cost.{DefaultCostModels, ExBudget}
 final class LedgerBoundaryOracleSuite extends munit.FunSuite:
   /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
   private given PlutusRelease = PlutusRelease.Plutus1_71
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
 
   private val Root = Path.of("fixtures/reference")
 

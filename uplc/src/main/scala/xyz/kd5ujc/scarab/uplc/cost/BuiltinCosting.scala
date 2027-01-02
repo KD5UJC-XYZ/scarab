@@ -175,8 +175,34 @@ final class BuiltinCosting private (
       // (`Builtins.hs:2513-2526`).
       case KeepPolicies => two(m.keepPolicies, universe, outerDepth)
       case DropPolicies => two(m.dropPolicies, universe, outerDepth)
+      // the CIP-0206 prototype's: costs of no cost model, the same in every variant
+      case VerifyMlDsaSignature =>
+        three(Cip0206Costs.verifyMlDsaSignature, universe, universe, universe)
+      case VerifySlhDsaSignature =>
+        three(Cip0206Costs.verifySlhDsaSignature, universe, universe, universe)
 
 object BuiltinCosting:
+
+  /** The costing functions of the CIP-0206 prototype builtins ([[DefaultFun.Prototype]]), fixed:
+    * memory 10 and CPU linear in the words of the message, the second argument, with plutigo
+    * 5a9a468's uncalibrated values (`DefaultBuiltinCosts`, `cek/cost_model_builtins.go:748-790`).
+    * No parameter name of any language names them (plutigo's `lang` lists none, and
+    * `costModelFromList` applies the names alone, `cek/cost_model.go:57-98`), so no cost model of a
+    * chain changes them, and no semantics variant replaces them (`buildBuiltinCosts`, lines
+    * 2317-2552). A Deviation of the pq-prototype branch.
+    */
+  object Cip0206Costs:
+    val verifyMlDsaSignature: CostingFun[ThreeArguments, SatInt] =
+      CostingFun(
+        ThreeArguments.LinearInY(Linear(SatInt(153000000L), SatInt(15000L))),
+        ThreeArguments.ConstantCost(SatInt(10L))
+      )
+
+    val verifySlhDsaSignature: CostingFun[ThreeArguments, SatInt] =
+      CostingFun(
+        ThreeArguments.LinearInY(Linear(SatInt(96000000L), SatInt(5000L))),
+        ThreeArguments.ConstantCost(SatInt(10L))
+      )
 
   /** The costing of `variant` from `model`. */
   def of(variant: SemanticsVariant, model: BuiltinCostModel[SatInt]): BuiltinCosting =

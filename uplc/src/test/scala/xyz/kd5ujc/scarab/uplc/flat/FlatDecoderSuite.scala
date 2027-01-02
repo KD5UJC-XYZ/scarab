@@ -4,6 +4,7 @@ package xyz.kd5ujc.scarab.uplc.flat
 import munit.ScalaCheckSuite
 import org.scalacheck.Prop.forAll
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.*
 import xyz.kd5ujc.scarab.uplc.flat.FlatWriter.*
 import xyz.kd5ujc.scarab.codec.Cbor
@@ -15,6 +16,7 @@ import xyz.kd5ujc.scarab.codec.Cbor
 final class FlatDecoderSuite extends ScalaCheckSuite:
   /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
   private given PlutusRelease = PlutusRelease.Plutus1_71
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
 
   private val v100 = natural(1) + natural(0) + natural(0)
   private val v110 = natural(1) + natural(1) + natural(0)
@@ -161,12 +163,32 @@ final class FlatDecoderSuite extends ScalaCheckSuite:
 
   // `decode` of `DefaultFun` (`Default/Builtins.hs:2676-2784`, plutus 1.70.0.0)
   test("builtin tags 0 to 105 name the builtins; 106 to 127 none") {
-    DefaultFun.values.foreach(f =>
+    DefaultFun.reference.foreach(f =>
       assertEquals(term(bits(7, 4) + bits(f.flatTag, 7)), Right(Term.builtin(f)))
     )
-    assertEquals(DefaultFun.values.map(_.flatTag).toSet, (0 to 105).toSet)
+    assertEquals(DefaultFun.reference.map(_.flatTag).toSet, (0 to 105).toSet)
     (106 to 127).foreach(t =>
       assertEquals(term(bits(7, 4) + bits(t, 7)), Left(FlatError.UnknownBuiltinTag(t)))
+    )
+  }
+
+  // plutigo 5a9a468 reads every tag to `MaxDefaultFunction` (107) and then asks whether the
+  // builtin is available (`syn/program_validation.go:157-170`)
+  test(
+    "where the network opens the CIP-0206 builtins, tags 106 and 107 name them; 108 to 127 none"
+  ) {
+    val open = Checks.unrestricted.copy(builtins = PqPlutusBuiltins.Cip0206)
+    DefaultFun.values.foreach(f =>
+      assertEquals(
+        decodeBits(v110 + bits(7, 4) + bits(f.flatTag, 7), open).map(_.term),
+        Right(Term.builtin(f))
+      )
+    )
+    (108 to 127).foreach(t =>
+      assertEquals(
+        decodeBits(v110 + bits(7, 4) + bits(t, 7), open).map(_.term),
+        Left(FlatError.UnknownBuiltinTag(t))
+      )
     )
   }
 

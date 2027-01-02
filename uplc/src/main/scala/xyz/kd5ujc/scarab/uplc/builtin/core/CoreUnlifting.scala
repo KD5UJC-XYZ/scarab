@@ -147,6 +147,9 @@ object CoreUnlifting:
       case InsertCoin | LookupCoin | UnionValue | ValueContains | ValueData | UnValueData |
           ScaleValue | MultiIndexArray | Policies | AssetCount | KeepPolicies | DropPolicies =>
         none
+      // plain byte strings, bounded in no variant (plutigo 5a9a468 `cek/bounded_args.go` does not
+      // list them)
+      case VerifyMlDsaSignature | VerifySlhDsaSignature => none
 
   /** What the unlifting checks of one parameter. */
   private enum Check:

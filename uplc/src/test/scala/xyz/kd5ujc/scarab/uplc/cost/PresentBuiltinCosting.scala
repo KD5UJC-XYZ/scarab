@@ -168,6 +168,11 @@ final class PresentBuiltinCosting private (
       // (`Builtins.hs:2513-2526`).
       case KeepPolicies => two(m.keepPolicies, universe, outerDepth)
       case DropPolicies => two(m.dropPolicies, universe, outerDepth)
+      // the CIP-0206 prototype's, after `929f794a6`: their costs are in no cost model
+      case VerifyMlDsaSignature =>
+        three(BuiltinCosting.Cip0206Costs.verifyMlDsaSignature, universe, universe, universe)
+      case VerifySlhDsaSignature =>
+        three(BuiltinCosting.Cip0206Costs.verifySlhDsaSignature, universe, universe, universe)
 
 object PresentBuiltinCosting:
 

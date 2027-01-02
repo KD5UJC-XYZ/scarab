@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.DefaultFun.*
 
 /** What a script of a ledger language may use at a protocol version: the ledger languages, the
@@ -266,20 +267,35 @@ object Availability:
     case PlutusLanguage.V4 => ProtocolMajor.Dijkstra
 
   /** `builtinsAvailableIn` (`Versions.hs:355-356`, plutus 1.70.0.0) of the language a script of
-    * `language` is evaluated as.
+    * `language` is evaluated as, and the CIP-0206 builtins where the network opens them
+    * ([[prototype]]).
     */
   def builtins(language: PlutusLanguage, protocol: ProtocolMajor)(using
       PlutusRelease
-  ): Set[DefaultFun] =
+  )(using PqPlutusBuiltins): Set[DefaultFun] =
     introductions(language.evaluatedAs)
       .collect { case (arrival, batches) if arrival.reachedBy(protocol) => batches }
       .flatten
       .flatMap(_.builtins)
-      .toSet
+      .toSet ++ prototype(language)
+
+  /** The CIP-0206 builtins a script of `language` may use: on a network that opens them, in
+    * PlutusV3 and PlutusV4 at every protocol version, and in no other language (plutigo 5a9a468
+    * `IsCIP0206PrototypeBuiltin`, `builtin/availability.go:335-342`, asked by the decoder's
+    * `contextChecks.builtin`, `syn/program_validation.go:157-169`); none elsewhere. A Deviation of
+    * the pq-prototype branch: no plutus release has them ([[DefaultFun.Prototype]]).
+    */
+  def prototype(language: PlutusLanguage)(using builtins: PqPlutusBuiltins): Set[DefaultFun] =
+    builtins match
+      case PqPlutusBuiltins.Closed => Set.empty
+      case PqPlutusBuiltins.Cip0206 =>
+        language match
+          case PlutusLanguage.V3 | PlutusLanguage.V4 => DefaultFun.Prototype
+          case PlutusLanguage.V1 | PlutusLanguage.V2 => Set.empty
 
   def allows(language: PlutusLanguage, protocol: ProtocolMajor, fun: DefaultFun)(using
       PlutusRelease
-  ): Boolean =
+  )(using PqPlutusBuiltins): Boolean =
     builtins(language, protocol).contains(fun)
 
   /** `plcVersionsAvailableIn` (`Versions.hs:386-387`, plutus 1.70.0.0) of the language a script is
@@ -362,7 +378,7 @@ object Availability:
       language: PlutusLanguage,
       protocol: ProtocolMajor,
       fun: DefaultFun
-  )(using PlutusRelease): Either[Refusal, Unit] =
+  )(using PlutusRelease)(using PqPlutusBuiltins): Either[Refusal, Unit] =
     Either.cond(
       allows(language, protocol, fun),
       (),

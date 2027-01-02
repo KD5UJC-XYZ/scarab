@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.oracle
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import cats.syntax.all.*
 import xyz.kd5ujc.scarab.codec.Bytes
 import xyz.kd5ujc.scarab.uplc.*
@@ -88,6 +89,7 @@ final case class ProfileContext(
 object Verdict:
   /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
   private given PlutusRelease = PlutusRelease.Plutus1_71
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
 
   /** The reference's name of a machine error (`MachineError`, `PlutusCore/Evaluation/Machine/
     * Exception.hs:43-63`; `CekUserError`, `Cek/Internal.hs:497-505`, plutus 1.70.0.0), as the error

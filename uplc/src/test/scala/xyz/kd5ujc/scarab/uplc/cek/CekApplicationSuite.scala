@@ -482,9 +482,11 @@ final class CekApplicationSuite extends munit.ScalaCheckSuite:
     val cases =
       for
         v <- Gen.oneOf(variants)
+        // of the reference's builtins: the CIP-0206 prototype's costs are in no cost model, so
+        // there is none of theirs to reshape
         function <- Gen.frequency(
           3 -> Gen.oneOf(polymorphic),
-          1 -> Gen.oneOf(DefaultFun.values.toSeq)
+          1 -> Gen.oneOf(DefaultFun.reference)
         )
         model <- reshaped(costs(v).model.builtins, function)
         arguments <- Gen.sequence[List[Term], Term](

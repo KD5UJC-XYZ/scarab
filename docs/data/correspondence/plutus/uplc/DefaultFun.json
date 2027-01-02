@@ -19,5 +19,14 @@
   "object uplc.DefaultFun": null,
   "val uplc.DefaultFun#name": null
  },
+ "glue": [
+  {
+   "definitions": [
+    "val uplc.DefaultFun.Prototype",
+    "val uplc.DefaultFun.reference"
+   ],
+   "reason": "The two builtins of the CIP-0206 prototype builtins of Dingo's post-quantum prototype, followed on the pq-prototype branch only and a Deviation there: no plutus release has them, so the reference has no counterpart; plutigo 5a9a468 adds them as tags 106 and 107 (builtin/default_function.go:168-171), and the reference's table without them, which the reference-only decoders and suites read"
+  }
+ ],
  "source": "uplc/src/main/scala/xyz/kd5ujc/scarab/uplc/DefaultFun.scala"
 }

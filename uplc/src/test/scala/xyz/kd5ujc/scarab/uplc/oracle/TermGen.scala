@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.oracle
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import cats.data.State
 import cats.syntax.all.*
 import scala.annotation.tailrec
@@ -13,7 +14,11 @@ final case class Profile(language: PlutusLanguage, protocol: ProtocolMajor):
   lazy val builtins: Vector[DefaultFun] =
     // plutus 1.71.0.0's, the release of the generated corpora
     DefaultFun.values.toVector.filter(
-      Availability.builtins(language, protocol)(using PlutusRelease.Plutus1_71).contains
+      Availability
+        .builtins(language, protocol)(using PlutusRelease.Plutus1_71)(using
+          PqPlutusBuiltins.Closed
+        )
+        .contains
     )
   lazy val versions: Set[ProgramVersion] = Availability.programVersions(language, protocol)
   def variant: SemanticsVariant = SemanticsVariant.of(language, protocol)
@@ -620,7 +625,7 @@ object TermGen:
         profile,
         chosen.allowsConstrAndCase || forcedCase,
         if allBuiltins then
-          DefaultFun.values.toVector.filterNot(Availability.Batch.Batch7.builtins.contains)
+          DefaultFun.reference.filterNot(Availability.Batch.Batch7.builtins.contains)
         else profile.builtins,
         faults
       )

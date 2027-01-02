@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.uplc.ledger
 
 import scala.collection.immutable.SortedMap
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.{
   Availability,
   Constant,
@@ -34,6 +35,7 @@ import xyz.kd5ujc.scarab.uplc.flat.{FlatError, FlatWriter, ScriptDecodeError}
   * #7973). Everything else is the same in both, which the other suites check under 1.71.0.0.
   */
 final class PlutusReleaseSuite extends munit.FunSuite:
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
   private val V3 = PlutusLanguage.V3
   private val pv10 = ProtocolMajor.Plomin
   private val pv11 = ProtocolMajor.VanRossem

@@ -5,6 +5,7 @@ import io.circe.{Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import java.security.MessageDigest
 import xyz.kd5ujc.scarab.codec.Bytes
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.cost.ExBudget
 
 /** The generated programs of a retained fixture ([[CorpusSpec]]), judged by the pinned Haskell
@@ -18,6 +19,7 @@ abstract class GeneratedOracleGate(spec: CorpusSpec) extends munit.FunSuite:
   /** Plutus 1.71.0.0's decoder, whose bounds are 1.70.0.0's (the two corpora's releases). */
   private given xyz.kd5ujc.scarab.uplc.PlutusRelease =
     xyz.kd5ujc.scarab.uplc.PlutusRelease.Plutus1_71
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
 
   override val munitTimeout = scala.concurrent.duration.Duration(5, "min")
 

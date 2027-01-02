@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.plutus
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import io.circe.{Decoder, Json, parser}
 import java.nio.file.{Files, Path}
 import munit.FunSuite
@@ -69,7 +70,9 @@ class BuiltinCostingOracleSuite extends FunSuite:
     // the corpus is of protocol 11, where every release has the same builtins
     val released =
       Availability
-        .builtins(PlutusLanguage.V3, ProtocolMajor(11))(using PlutusRelease.Plutus1_71)
+        .builtins(PlutusLanguage.V3, ProtocolMajor(11))(using PlutusRelease.Plutus1_71)(using
+          PqPlutusBuiltins.Closed
+        )
         .map { builtin =>
           val name = builtin.toString
           name.head.toLower.toString + name.tail

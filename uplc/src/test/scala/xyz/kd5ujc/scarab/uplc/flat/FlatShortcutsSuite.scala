@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 package xyz.kd5ujc.scarab.uplc.flat
 
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.PlutusRelease
 import munit.ScalaCheckSuite
 import org.scalacheck.{Gen, Prop}
@@ -16,6 +17,7 @@ import xyz.kd5ujc.scarab.uplc.{Availability, DefaultFun, DefaultUni, PlutusLangu
 final class FlatShortcutsSuite extends ScalaCheckSuite:
   /** Plutus 1.71.0.0, the release of the mainnet lineage, which these cases are written for. */
   private given PlutusRelease = PlutusRelease.Plutus1_71
+  private given PqPlutusBuiltins = PqPlutusBuiltins.Closed
 
   private val plain = Vector(
     DefaultUni.Integer,

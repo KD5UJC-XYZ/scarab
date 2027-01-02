@@ -3,7 +3,7 @@ package xyz.kd5ujc.scarab.uplc.builtin.extended
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Path}
-import xyz.kd5ujc.scarab.uplc.ReferenceCorpus
+import xyz.kd5ujc.scarab.uplc.{DefaultFun, ReferenceCorpus}
 import xyz.kd5ujc.scarab.uplc.builtin.{BuiltinFailure, EvaluationFailure}
 import xyz.kd5ujc.scarab.uplc.builtin.core.CoreVariant
 
@@ -22,7 +22,9 @@ final class ExtendedCorpusSuite extends munit.FunSuite:
   private val tree = BuiltinTree(CoreVariant.E)
 
   private val directories: Set[String] =
-    ExtendedDenotations.functions.map(_.name) + "bls12_381-cardano-crypto-tests"
+    // the CIP-0206 prototype's builtins have no case in the reference's corpus (Cip0206Suite)
+    ExtendedDenotations.functions.filterNot(DefaultFun.Prototype.contains).map(_.name) +
+      "bls12_381-cardano-crypto-tests"
 
   private def read(file: Path): String =
     new String(Files.readAllBytes(file), StandardCharsets.UTF_8)

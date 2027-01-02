@@ -3,6 +3,7 @@ package xyz.kd5ujc.scarab.uplc
 
 import io.circe.parser
 import java.nio.file.Files
+import xyz.kd5ujc.scarab.crypto.pq.PqPlutusBuiltins
 import xyz.kd5ujc.scarab.uplc.DefaultFun.*
 import xyz.kd5ujc.scarab.uplc.Signature.{Parameter, Type}
 
@@ -11,12 +12,45 @@ import xyz.kd5ujc.scarab.uplc.Signature.{Parameter, Type}
   */
 final class DefaultFunSuite extends munit.FunSuite:
 
-  test("106 builtins whose Flat tags are 0 to 105, each once") {
-    assertEquals(DefaultFun.values.length, 106)
-    assertEquals(DefaultFun.values.map(_.flatTag).sorted.toVector, (0 to 105).toVector)
-    DefaultFun.values.foreach(f => assertEquals(DefaultFun.fromFlatTag(f.flatTag), Some(f), f.name))
+  test("106 builtins of the reference whose Flat tags are 0 to 105, each once") {
+    assertEquals(DefaultFun.reference.length, 106)
+    assertEquals(DefaultFun.reference.map(_.flatTag).sorted, (0 to 105).toVector)
+    DefaultFun.reference.foreach(f =>
+      assertEquals(DefaultFun.fromFlatTag(f.flatTag), Some(f), f.name)
+    )
     assertEquals(DefaultFun.fromFlatTag(106), None)
     assertEquals(DefaultFun.fromFlatTag(127), None)
+  }
+
+  // plutigo 5a9a468 `builtin/default_function.go:170-171, 311-312, 442-443, 577-578`
+  test("the CIP-0206 prototype's two builtins are tags 106 and 107, read only where opened") {
+    assertEquals(
+      DefaultFun.Prototype,
+      Set(DefaultFun.VerifyMlDsaSignature, DefaultFun.VerifySlhDsaSignature)
+    )
+    assertEquals(
+      DefaultFun.values.toVector,
+      DefaultFun.reference ++ Vector(
+        DefaultFun.VerifyMlDsaSignature,
+        DefaultFun.VerifySlhDsaSignature
+      )
+    )
+    assertEquals(DefaultFun.VerifyMlDsaSignature.name, "verifyMlDsaSignature")
+    assertEquals(DefaultFun.VerifySlhDsaSignature.name, "verifySlhDsaSignature")
+    DefaultFun.Prototype.foreach { f =>
+      assertEquals(f.signature.forces, 0, f.name)
+      assertEquals(f.signature.arity, 3, f.name)
+      assertEquals(DefaultFun.fromName(f.name), Some(f), f.name)
+    }
+    (0 to 127).foreach { tag =>
+      val open = DefaultFun.fromFlatTag(tag, PqPlutusBuiltins.Cip0206)
+      val closed = DefaultFun.fromFlatTag(tag, PqPlutusBuiltins.Closed)
+      assertEquals(closed, DefaultFun.fromFlatTag(tag), s"tag $tag")
+      tag match
+        case 106 => assertEquals(open, Some(DefaultFun.VerifyMlDsaSignature))
+        case 107 => assertEquals(open, Some(DefaultFun.VerifySlhDsaSignature))
+        case _   => assertEquals(open, closed, s"tag $tag")
+    }
   }
 
   test("the tags where declaration order and tag order part (Builtins.hs:2566-2674)") {
@@ -107,7 +141,7 @@ final class DefaultFunSuite extends munit.FunSuite:
   test(
     "every builtin is a key of each vendored builtin cost model, but the two costed as unimplemented in 1.70.0.0"
   ) {
-    val names = DefaultFun.values.map(_.name).toSet
+    val names = DefaultFun.reference.map(_.name).toSet
     for
       release <- ReferenceCorpus.Releases
       (path, file) <- ReferenceCorpus.view(release).toVector.sortBy(_._1)
@@ -161,7 +195,7 @@ final class DefaultFunSuite extends munit.FunSuite:
             if path.startsWith("conformance/builtin/semantics/") && path.endsWith(".uplc") =>
           file
       }
-      val uncovered = DefaultFun.values.map(_.name).toSet -- usedBuiltins(programs)
+      val uncovered = DefaultFun.reference.map(_.name).toSet -- usedBuiltins(programs)
       // 1.73.0.0 adds the cases of batch 7 (plutus #8006, #8013)
       val batch7 = Set(MultiIndexArray, Policies, AssetCount, KeepPolicies, DropPolicies)
       assertEquals(
